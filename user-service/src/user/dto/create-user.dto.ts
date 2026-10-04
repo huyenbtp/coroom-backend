@@ -1,26 +1,23 @@
-import { IsEmail, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
+import { IsEmail, IsIn, IsNotEmpty, IsOptional, IsPhoneNumber, IsString, MaxLength } from "class-validator";
 
 export class CreateUserDto {
   @IsEmail()
   email: string;
 
   @IsString()
-  password_hash: string;
+  passwordHash: string;
 
   @IsString()
   @MaxLength(100)
-  full_name?: string;
+  fullName?: string;
 
   @IsOptional()
   @IsString()
+  @IsPhoneNumber('VN', { message: 'Phone number must be valid' })
   phone?: string;
 
   @IsString()
   @IsNotEmpty()
-  @IsIn(['SEEKER', 'LANDLORD', 'ADMIN'])
-  role: 'SEEKER' | 'LANDLORD' | 'ADMIN';
-
-  @IsOptional()
-  @IsString()
-  avatar_url?: string;
+  @IsIn(['SEEKER', 'LANDLORD'])
+  role: 'SEEKER' | 'LANDLORD';
 }

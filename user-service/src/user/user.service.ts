@@ -30,7 +30,7 @@ export class UserService {
   async findAll() {
     return this.prisma.user.findMany({
       orderBy: {
-        created_at: 'desc',
+        createdAt: 'desc',
       },
     });
   }

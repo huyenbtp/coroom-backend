@@ -21,11 +21,11 @@ enum UserRole {
 model User {
   id            String   @id @default(uuid())
   email         String   @unique
-  password_hash String
-  full_name     String?
+  passwordHash String
+  fullName     String?
   phone         String?
   role          UserRole
-  avatar_url    String?
-  created_at    DateTime @default(now())
-  updated_at    DateTime @updatedAt
+  avatarUrl    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
