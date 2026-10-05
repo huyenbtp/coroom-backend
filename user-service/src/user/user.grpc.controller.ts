@@ -8,10 +8,28 @@ export class UserGrpcController {
     private readonly userService: UserService,
   ) { }
 
+  @GrpcMethod('UserService', 'GetUserByEmail')
+  async getUserByEmail(data: { email: string }) {
+    try {
+      return await this.userService.findByEmail(
+        data.email,
+      );
+    } catch (error: any) {
+      if (error?.status === 404) {
+        throw new RpcException({
+          code: 5,
+          message: 'User not found',
+        });
+      }
+
+      throw error;
+    }
+  }
+
   @GrpcMethod('UserService', 'GetUserById')
   async getUserById(data: { id: string }) {
     try {
-      return await this.userService.findOne(data.id);
+      return await this.userService.findById(data.id);
     } catch (error: any) {
       if (error?.status === 404) {
         throw new RpcException({
@@ -45,6 +63,22 @@ export class UserGrpcController {
         throw new RpcException({
           code: 6,
           message: 'Email already exists',
+        });
+      }
+
+      throw error;
+    }
+  }
+
+  @GrpcMethod('UserService', 'VerifyUser')
+  async verifyUser(data: { id: string }) {
+    try {
+      return await this.userService.verifyUser(data.id);
+    } catch (error: any) {
+      if (error?.status === 404) {
+        throw new RpcException({
+          code: 5,
+          message: 'User not found',
         });
       }
 

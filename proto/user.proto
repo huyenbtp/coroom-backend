@@ -4,7 +4,14 @@ package user;
 
 service UserService {
   rpc RegisterUser (RegisterUserRequest) returns (UserResponse);
+  rpc GetUserByEmail (GetUserByEmailRequest) returns (UserResponse);
   rpc GetUserById (GetUserByIdRequest) returns (UserResponse);
+  rpc VerifyUser (VerifyUserRequest) returns (UserResponse);
+  rpc LoginUser (LoginRequest) returns (LoginResponse);
+}
+
+message GetUserByEmailRequest {
+  string email = 1;
 }
 
 message GetUserByIdRequest {
@@ -17,7 +24,20 @@ message RegisterUserRequest {
   string fullName = 3;
   string phone = 4;
   string role = 5;
-  string avatarUrl = 6;
+}
+
+message VerifyUserRequest {
+  string id = 1;
+}
+
+message LoginRequest {
+  string email = 1;
+}
+
+message LoginResponse {
+  string id = 1;
+  string passwordHash = 2;
+  string role = 3;
 }
 
 message UserResponse {
@@ -27,6 +47,7 @@ message UserResponse {
   string phone = 4;
   string role = 5;
   string avatarUrl = 6;
-  string createdAt = 7;
-  string updatedAt = 8;
+  bool isVerified = 7;
+  string createdAt = 8;
+  string updatedAt = 9;
 }
