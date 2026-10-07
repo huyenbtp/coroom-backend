@@ -2,18 +2,22 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  UnauthorizedException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { RegisterDto } from './dto/register.dto.js';
 import { UserGrpcClient } from '../grpc/user.grpc.client.js';
 import { VerificationService } from '../verification/verification.service.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
+import { LoginDto } from './dto/login.dto.js';
+import { JwtTokenService } from '../jwt/jwt.service.js';
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly userGrpcClient: UserGrpcClient,
     private readonly verificationService: VerificationService,
+    private readonly jwtTokenService: JwtTokenService,
   ) { }
 
   async register(registerDto: RegisterDto): Promise<any> {
@@ -85,6 +89,56 @@ export class AuthService {
 
     return {
       message: 'Email verified successfully',
+    };
+  }
+
+  async login(dto: LoginDto) {
+    const {
+      email,
+      password,
+    } = dto;
+
+    let user;
+
+    try {
+      user = await this.userGrpcClient.loginUser(email);
+    } catch (error) {
+      throw new UnauthorizedException(
+        'Invalid email or password',
+      );
+    }
+
+    const isPasswordValid =
+      await bcrypt.compare(
+        password,
+        user.passwordHash,
+      );
+
+    if (!isPasswordValid) {
+      throw new UnauthorizedException(
+        'Invalid email or password',
+      );
+    }
+
+    if (!user.isVerified) {
+      throw new BadRequestException(
+        'Please verify your email before logging in',
+      );
+    }
+
+    const accessToken =
+      await this.jwtTokenService.generateAccessToken({
+        sub: user.id,
+        role: user.role,
+      });
+
+    return {
+      message: 'Login successful',
+      access_token: accessToken,
+      user: {
+        id: user.id,
+        role: user.role,
+      },
     };
   }
 }

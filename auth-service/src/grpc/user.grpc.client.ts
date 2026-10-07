@@ -16,6 +16,13 @@ interface RegisterUserRequest {
   role: string;
 }
 
+interface LoginResponse {
+  id: string;
+  passwordHash: string;
+  role: string;
+  isVerified: boolean;
+}
+
 interface UserResponse {
   id: string;
   email: string;
@@ -28,6 +35,10 @@ interface UserResponse {
   updatedAt: string;
 }
 
+interface MessageResponse {
+  message: string;
+}
+
 interface UserGrpcService {
   registerUser(data: RegisterUserRequest): Observable<UserResponse>;
 
@@ -35,7 +46,9 @@ interface UserGrpcService {
 
   getUserById(data: { id: string }): Observable<UserResponse>;
 
-  verifyUser(data: { id: string }): Observable<UserResponse>;
+  verifyUser(data: { id: string }): Observable<MessageResponse>;
+
+  loginUser(data: { email: string }): Observable<LoginResponse>;
 }
 
 @Injectable()
@@ -84,6 +97,12 @@ export class UserGrpcClient
   verifyUser(id: string) {
     return firstValueFrom(
       this.userService.verifyUser({ id }),
+    );
+  }
+
+  loginUser(email: string) {
+    return firstValueFrom(
+      this.userService.loginUser({ email }),
     );
   }
 }

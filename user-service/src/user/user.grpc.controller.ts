@@ -85,4 +85,22 @@ export class UserGrpcController {
       throw error;
     }
   }
+
+  @GrpcMethod('UserService', 'LoginUser')
+  async loginUser(data: { email: string }) {
+    try {
+      return await this.userService.getCredentialsByEmail(
+        data.email,
+      );
+    } catch (error: any) {
+      if (error?.status === 404) {
+        throw new RpcException({
+          code: 5,
+          message: 'User not found',
+        });
+      }
+
+      throw error;
+    }
+  }
 }

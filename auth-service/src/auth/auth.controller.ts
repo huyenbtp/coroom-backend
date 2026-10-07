@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { LoginDto } from './dto/login.dto.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
 
 @Controller('auth')
@@ -20,10 +21,14 @@ export class AuthController {
   }
 
   @Post('verify-email')
-  async verifyEmail(
+  verifyEmail(
     @Body() dto: VerifyEmailDto,
   ) {
     return this.authService.verifyEmail(dto);
   }
 
+  @Post('login')
+  login(@Body() dto: LoginDto) {
+    return this.authService.login(dto);
+  }
 }
