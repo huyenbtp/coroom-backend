@@ -2,7 +2,10 @@ import { ConfigModule } from '@nestjs/config';
 import { Module } from '@nestjs/common';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
-import { JwtAuthModule } from './jwt/jwt.module.js';
+import { JwtAuthModule } from './common/jwt/jwt.module.js';
+import { AuthController } from './auth.controller.js';
+import { UserController } from './user.controller.js';
+import { GatewayHttpModule } from './common/http/http.module.js';
 
 @Module({
   imports: [
@@ -10,8 +13,13 @@ import { JwtAuthModule } from './jwt/jwt.module.js';
       isGlobal: true,
     }),
     JwtAuthModule,
+    GatewayHttpModule,
   ],
-  controllers: [AppController],
+  controllers: [
+    AppController,
+    AuthController,
+    UserController,
+  ],
   providers: [AppService],
 })
-export class AppModule {}
+export class AppModule { }
