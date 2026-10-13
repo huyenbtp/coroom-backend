@@ -6,14 +6,17 @@ import {
   Param,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 
 import { HttpClientService } from './common/http/http-client.service.js';
 import { JwtGuard } from './common/jwt/jwt.guard.js';
+import { RolesGuard } from './common/roles/roles.guard.js';
+import { Roles } from './common/roles/roles.decorator.js';
 
 @Controller('users')
-@UseGuards(JwtGuard)
+@UseGuards(JwtGuard, RolesGuard)
 export class UserController {
   constructor(
     private readonly httpClient: HttpClientService,
@@ -27,6 +30,7 @@ export class UserController {
     );
   }
 
+  @Roles('ADMIN')
   @Get()
   findAll() {
     return this.httpClient.get(
@@ -34,6 +38,18 @@ export class UserController {
     );
   }
 
+  @Get('me')
+  getMyProfile(@Req() req: any) {
+    const base = process.env.USER_SERVICE_URL;
+
+    const headers = {
+      'x-user-id': req.user.sub,
+    };
+
+    return this.httpClient.get(base + '/users/me', { headers });
+  }
+
+  @Roles('ADMIN')
   @Get(':id')
   findById(@Param('id') id: string) {
     return this.httpClient.get(
@@ -52,6 +68,7 @@ export class UserController {
     );
   }
 
+  @Roles('ADMIN')
   @Delete(':id')
   remove(@Param('id') id: string) {
     return this.httpClient.delete(

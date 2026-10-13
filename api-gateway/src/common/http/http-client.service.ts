@@ -4,6 +4,7 @@ import {
 } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
+import type { AxiosRequestConfig } from 'axios';
 
 @Injectable()
 export class HttpClientService {
@@ -13,13 +14,11 @@ export class HttpClientService {
 
   async get<T>(
     url: string,
-    headers?: Record<string, string>,
+    config?: AxiosRequestConfig,
   ): Promise<T> {
     try {
       const response = await firstValueFrom(
-        this.httpService.get<T>(url, {
-          headers,
-        }),
+        this.httpService.get<T>(url, config),
       );
 
       return response.data;

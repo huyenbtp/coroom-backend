@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -6,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Req,
 } from '@nestjs/common';
 import { UserService } from './user.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
@@ -13,7 +15,7 @@ import { UpdateUserDto } from './dto/update-user.dto.js';
 
 @Controller('users')
 export class UserController {
-  constructor(private readonly userService: UserService) {}
+  constructor(private readonly userService: UserService) { }
 
   @Post()
   create(@Body() createUserDto: CreateUserDto) {
@@ -23,6 +25,17 @@ export class UserController {
   @Get()
   findAll() {
     return this.userService.findAll();
+  }
+
+  @Get('me')
+  getMyProfile(@Req() req: any) {
+    const userId = req.headers['x-user-id'] as string | undefined;
+
+    if (!userId) {
+      throw new BadRequestException('x-user-id header is missing');
+    }
+
+    return this.userService.findById(userId);
   }
 
   @Get(':id')
