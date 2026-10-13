@@ -1,0 +1,217 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+
+import { PrismaService } from '../prisma/prisma.service.js';
+import { CreateRoomDto } from './dto/create-room.dto.js';
+import { UpdateRoomDto } from './dto/update-room.dto.js';
+import { UpdateRoomStatusDto } from './dto/update-room-status.dto.js';
+import { QueryRoomDto } from './dto/query-room.dto.js';
+
+import { RoomStatus } from '../generated/prisma/client.js';
+
+@Injectable()
+export class RoomService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async create(landlordId: string, dto: CreateRoomDto) {
+    return this.prisma.room.create({
+      data: {
+        ...dto,
+        landlordId,
+        status: RoomStatus.PENDING,
+      },
+    });
+  }
+
+  // seeker tìm phòng (chỉ phòng đã được approved) 
+  async findAll(query: QueryRoomDto) {
+    const {
+      city,
+      district,
+      minPrice,
+      maxPrice,
+      minArea,
+      maxArea,
+      page = 1,
+      limit = 10,
+    } = query;
+
+    if (minPrice !== undefined && maxPrice !== undefined &&
+        minPrice > maxPrice) {
+      throw new BadRequestException(
+        'minPrice must not exceed maxPrice',
+      );
+    }
+
+    if (minArea !== undefined && maxArea !== undefined &&
+        minArea > maxArea) {
+      throw new BadRequestException(
+        'minArea must not exceed maxArea',
+      );
+    }
+
+    const where = {
+      status: RoomStatus.APPROVED,
+      ...(city && {
+        city: { contains: city, mode: 'insensitive' as const },
+      }),
+      ...(district && {
+        district: {
+          contains: district,
+          mode: 'insensitive' as const,
+        },
+      }),
+      ...((minPrice !== undefined || maxPrice !== undefined) && {
+        price: {
+          ...(minPrice !== undefined && { gte: minPrice }),
+          ...(maxPrice !== undefined && { lte: maxPrice }),
+        },
+      }),
+      ...((minArea !== undefined || maxArea !== undefined) && {
+        area: {
+          ...(minArea !== undefined && { gte: minArea }),
+          ...(maxArea !== undefined && { lte: maxArea }),
+        },
+      }),
+    };
+
+    const take = Math.min(limit, 20);
+
+    const [data, total] = await Promise.all([
+      this.prisma.room.findMany({
+        where,
+        skip: (page - 1) * limit,
+        take,
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.room.count({ where }),
+    ]);
+
+    return {
+      data,
+      meta: {
+        page,
+        limit: take,
+        total,
+        totalPages: Math.ceil(total / take),
+      },
+    };
+  }
+
+  // landlord tìm các phòng do bản thân đã đăng
+  async findMine(landlordId: string, query: QueryRoomDto) {
+    const { page = 1, limit = 10 } = query;
+    const take = Math.min(limit, 20);
+
+    const where = { landlordId };
+
+    const [data, total] = await Promise.all([
+      this.prisma.room.findMany({
+        where,
+        skip: (page - 1) * take,
+        take,
+        orderBy: { createdAt: 'desc' },
+      }),
+      this.prisma.room.count({ where }),
+    ]);
+
+    return {
+      data,
+      meta: {
+        page,
+        limit: take,
+        total,
+        totalPages: Math.ceil(total / take),
+      },
+    };
+  }
+
+  async findOne(id: string, requesterId?: string) {
+    const room = await this.prisma.room.findUnique({
+      where: { id },
+    });
+
+    if (!room) {
+      throw new NotFoundException('Room not found');
+    }
+
+    // Tin chưa được duyệt chỉ hiển thị với chủ sở hữu.
+    if (
+      room.status !== RoomStatus.APPROVED &&
+      room.landlordId !== requesterId
+    ) {
+      throw new NotFoundException('Room not found');
+    }
+
+    return room;
+  }
+
+  async update(
+    id: string,
+    landlordId: string,
+    dto: UpdateRoomDto,
+  ) {
+    await this.ensureOwner(id, landlordId);
+
+    return this.prisma.room.update({
+      where: { id },
+      data: dto,
+    });
+  }
+
+  // landlord chuyển trạng thái sang RENTED hoặc HIDDEN
+  async updateStatus(
+    id: string,
+    landlordId: string,
+    dto: UpdateRoomStatusDto,
+  ) {
+    const room = await this.ensureOwner(id, landlordId);
+
+    if (
+      room.status !== RoomStatus.APPROVED &&
+      room.status !== RoomStatus.RENTED &&
+      room.status !== RoomStatus.HIDDEN
+    ) {
+      throw new BadRequestException(
+        'This room status cannot be changed by the landlord',
+      );
+    }
+
+    return this.prisma.room.update({
+      where: { id },
+      data: { status: dto.status },
+    });
+  }
+
+  async remove(id: string, landlordId: string) {
+    await this.ensureOwner(id, landlordId);
+
+    await this.prisma.room.delete({
+      where: { id },
+    });
+
+    return { message: 'Room deleted successfully' };
+  }
+
+  private async ensureOwner(id: string, landlordId: string) {
+    const room = await this.prisma.room.findUnique({
+      where: { id },
+    });
+
+    if (!room) {
+      throw new NotFoundException('Room not found');
+    }
+
+    if (room.landlordId !== landlordId) {
+      throw new ForbiddenException(
+        'You do not own this room',
+      );
+    }
+
+    return room;
+  }
+}
