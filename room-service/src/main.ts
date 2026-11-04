@@ -14,8 +14,8 @@ async function bootstrap() {
     }),
   );
 
-  await app.listen(process.env.PORT ?? 3003);
+  await app.listen(process.env.PORT ?? 3004);
 
-  console.log('Room HTTP Service is running on: http://localhost:3003');
+  console.log('Room HTTP Service is running on: http://localhost:3004');
 }
 await bootstrap();

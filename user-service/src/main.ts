@@ -35,9 +35,9 @@ async function bootstrap() {
 
   await app.startAllMicroservices();
 
-  await app.listen(process.env.PORT ?? 3002);
+  await app.listen(process.env.PORT ?? 3003);
 
-  console.log('User HTTP Service is running on: http://localhost:3002');
+  console.log('User HTTP Service is running on: http://localhost:3003');
   console.log('User gRPC Service is running on: localhost:50052');
 }
 await bootstrap();

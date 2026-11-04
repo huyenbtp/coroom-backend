@@ -14,8 +14,8 @@ async function bootstrap() {
     }),
   );
 
-  await app.listen(process.env.PORT ?? 3001);
+  await app.listen(process.env.PORT ?? 3002);
 
-  console.log('Auth HTTP Service is running on: http://localhost:3001');
+  console.log('Auth HTTP Service is running on: http://localhost:3002');
 }
 await bootstrap();
