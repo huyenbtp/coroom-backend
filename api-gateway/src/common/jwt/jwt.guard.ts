@@ -17,19 +17,19 @@ export class JwtGuard implements CanActivate {
   ): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
 
+    const cookieToken = request.cookies?.accessToken;
+
     const authHeader = request.headers.authorization;
 
-    if (!authHeader) {
-      throw new UnauthorizedException(
-        'Authorization header is required',
-      );
-    }
+    const bearerToken = authHeader?.startsWith('Bearer ')
+      ? authHeader.substring(7)
+      : null;
 
-    const [type, token] = authHeader.split(' ');
+    const token = cookieToken || bearerToken;
 
-    if (type !== 'Bearer' || !token) {
+    if (!token) {
       throw new UnauthorizedException(
-        'Invalid authorization format',
+        'Authentication required',
       );
     }
 

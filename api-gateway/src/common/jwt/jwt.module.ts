@@ -14,7 +14,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
         configService: ConfigService,
       ) => ({
         secret: configService.getOrThrow<string>(
-          'JWT_SECRET',
+          'ACCESS_SECRET',
         ),
       }),
     }),

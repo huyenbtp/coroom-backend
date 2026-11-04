@@ -126,19 +126,53 @@ export class AuthService {
       );
     }
 
+    const tokenPayload = {
+      sub: user.id,
+      role: user.role,
+    };
+
     const accessToken =
-      await this.jwtTokenService.generateAccessToken({
-        sub: user.id,
-        role: user.role,
-      });
+      await this.jwtTokenService.generateAccessToken(tokenPayload);
+
+    const refreshToken =
+      await this.jwtTokenService.generateRefreshToken(tokenPayload);
 
     return {
       message: 'Login successful',
-      access_token: accessToken,
+      accessToken,
+      refreshToken,
       user: {
         id: user.id,
         role: user.role,
       },
+    };
+  }
+
+  async refresh(refreshToken: string) {
+    const payload =
+      await this.jwtTokenService.verifyRefreshToken(
+        refreshToken,
+      );
+
+    const newPayload = {
+      sub: payload.sub,
+      role: payload.role,
+    };
+
+    const accessToken =
+      await this.jwtTokenService.generateAccessToken(
+        newPayload,
+      );
+
+
+    const newRefreshToken =
+      await this.jwtTokenService.generateRefreshToken(
+        newPayload,
+      );
+
+    return {
+      accessToken,
+      refreshToken: newRefreshToken,
     };
   }
 }
