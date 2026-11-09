@@ -171,6 +171,8 @@ export class UserService {
       select: {
         id: true,
         passwordHash: true,
+        fullName: true,
+        avatarUrl: true,
         role: true,
         isVerified: true,
       },

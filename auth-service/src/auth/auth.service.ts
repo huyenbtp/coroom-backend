@@ -50,10 +50,7 @@ export class AuthService {
         `Verification OTP for ${user.email}: ${otp}`,
       );
 
-      return {
-        message: 'Register successful. Please check your email to verify.',
-        user,
-      };
+      return user;
     } catch (error: any) {
       if (
         error.code === 6 ||
@@ -143,6 +140,9 @@ export class AuthService {
       refreshToken,
       user: {
         id: user.id,
+        email,
+        fullName: user.fullName,
+        avatarUrl: user.avatarUrl,
         role: user.role,
       },
     };

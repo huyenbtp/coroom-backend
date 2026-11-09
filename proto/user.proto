@@ -41,8 +41,10 @@ message MessageResponse {
 message LoginResponse {
   string id = 1;
   string passwordHash = 2;
-  string role = 3;
-  bool isVerified = 4;
+  string fullName = 3;
+  string avatarUrl = 4;
+  string role = 5;
+  bool isVerified = 6;
 }
 
 message UserResponse {

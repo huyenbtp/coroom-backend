@@ -60,10 +60,7 @@ export class AuthController {
       refreshCookieOptions,
     );
 
-    return {
-      message: result.message,
-      user: result.user,
-    };
+    return result;
   }
 
   @Post('refresh')

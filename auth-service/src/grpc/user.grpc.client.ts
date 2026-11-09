@@ -19,6 +19,8 @@ interface RegisterUserRequest {
 interface LoginResponse {
   id: string;
   passwordHash: string;
+  fullName: string;
+  avatarUrl: string;
   role: string;
   isVerified: boolean;
 }
