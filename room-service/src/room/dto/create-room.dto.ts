@@ -1,4 +1,5 @@
 import {
+  IsIn,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -15,7 +16,8 @@ export class CreateRoomDto {
 
   @IsString()
   @IsNotEmpty()
-  type: string;
+  @IsIn(['BOARDING_HOUSE', 'APARTMENT', 'DORMITORY', 'WHOLE_HOUSE'])
+  type: 'BOARDING_HOUSE' | 'APARTMENT' | 'DORMITORY' | 'WHOLE_HOUSE';
 
   @IsOptional()
   @IsString()
@@ -25,10 +27,9 @@ export class CreateRoomDto {
   @Min(0)
   price: number;
 
-  @IsOptional()
   @IsNumber()
   @Min(0)
-  area?: number;
+  area: number;
 
   @IsString()
   @IsNotEmpty()

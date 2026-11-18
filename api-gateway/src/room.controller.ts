@@ -1,0 +1,132 @@
+
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+
+import type { Request } from 'express';
+
+import { HttpClientService } from './common/http/http-client.service.js';
+import { JwtGuard } from './common/jwt/jwt.guard.js';
+import { RolesGuard } from './common/roles/roles.guard.js';
+import { Roles } from './common/roles/roles.decorator.js';
+
+@Controller('rooms')
+export class RoomController {
+  constructor(
+    private readonly httpClient: HttpClientService,
+  ) {}
+
+  // Tạo tin đăng phòng - chỉ LANDLORD
+  @Post()
+  @UseGuards(JwtGuard, RolesGuard)
+  @Roles('LANDLORD')
+  create(
+    @Req() req: Request & { user: any },
+    @Body() body: any,
+  ) {
+    return this.httpClient.post(
+      `${process.env.ROOM_SERVICE_URL}/rooms`,
+      body,
+      {
+        'x-user-id': req.user.sub,
+      },
+    );
+  }
+
+  // Tìm kiếm phòng - công khai
+  @Get()
+  findAll(@Query() query: Record<string, any>) {
+    return this.httpClient.get(
+      `${process.env.ROOM_SERVICE_URL}/rooms`,
+      { params: query },
+    );
+  }
+
+  // Lấy danh sách phòng do landlord đăng
+  @Get('mine')
+  @UseGuards(JwtGuard, RolesGuard)
+  @Roles('LANDLORD')
+  findMine(
+    @Req() req: Request & { user: any },
+    @Query() query: Record<string, any>,
+  ) {
+    return this.httpClient.get(
+      `${process.env.ROOM_SERVICE_URL}/rooms/mine`,
+      {
+        params: query,
+        headers: {
+          'x-user-id': req.user.sub,
+        },
+      },
+    );
+  }
+
+  // Xem chi tiết phòng - công khai
+  @Get(':id')
+  findOne(@Param('id') id: string) {
+    return this.httpClient.get(
+      `${process.env.ROOM_SERVICE_URL}/rooms/${id}`,
+    );
+  }
+
+  // Cập nhật thông tin phòng - chỉ landlord
+  @Patch(':id')
+  @UseGuards(JwtGuard, RolesGuard)
+  @Roles('LANDLORD')
+  update(
+    @Param('id') id: string,
+    @Req() req: Request & { user: any },
+    @Body() body: any,
+  ) {
+    return this.httpClient.patch(
+      `${process.env.ROOM_SERVICE_URL}/rooms/${id}`,
+      body,
+      {
+        'x-user-id': req.user.sub,
+      },
+    );
+  }
+
+  // Cập nhật trạng thái phòng
+  @Patch(':id/status')
+  @UseGuards(JwtGuard, RolesGuard)
+  @Roles('LANDLORD')
+  updateStatus(
+    @Param('id') id: string,
+    @Req() req: Request & { user: any },
+    @Body() body: any,
+  ) {
+    return this.httpClient.patch(
+      `${process.env.ROOM_SERVICE_URL}/rooms/${id}/status`,
+      body,
+      {
+        'x-user-id': req.user.sub,
+      },
+    );
+  }
+
+  // Xóa tin đăng phòng
+  @Delete(':id')
+  @UseGuards(JwtGuard, RolesGuard)
+  @Roles('LANDLORD')
+  remove(
+    @Param('id') id: string,
+    @Req() req: Request & { user: any },
+  ) {
+    return this.httpClient.delete(
+      `${process.env.ROOM_SERVICE_URL}/rooms/${id}`,
+      {
+        'x-user-id': req.user.sub,
+      },
+    );
+  }
+}

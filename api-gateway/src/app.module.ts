@@ -5,6 +5,7 @@ import { AppService } from './app.service.js';
 import { JwtAuthModule } from './common/jwt/jwt.module.js';
 import { AuthController } from './auth.controller.js';
 import { UserController } from './user.controller.js';
+import { RoomController } from './room.controller.js';
 import { GatewayHttpModule } from './common/http/http.module.js';
 
 @Module({
@@ -19,6 +20,7 @@ import { GatewayHttpModule } from './common/http/http.module.js';
     AppController,
     AuthController,
     UserController,
+    RoomController,
   ],
   providers: [AppService],
 })

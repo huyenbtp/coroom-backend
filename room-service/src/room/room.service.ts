@@ -9,13 +9,13 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
 import { UpdateRoomStatusDto } from './dto/update-room-status.dto.js';
-import { QueryRoomDto } from './dto/query-room.dto.js';
+import { QueryRoomDto, RoomSortBy } from './dto/query-room.dto.js';
 
-import { RoomStatus } from '../generated/prisma/client.js';
+import { type Prisma, RoomStatus } from '../generated/prisma/client.js';
 
 @Injectable()
 export class RoomService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   async create(landlordId: string, dto: CreateRoomDto) {
     return this.prisma.room.create({
@@ -30,6 +30,7 @@ export class RoomService {
   // seeker tìm phòng (chỉ phòng đã được approved) 
   async findAll(query: QueryRoomDto) {
     const {
+      type,
       city,
       district,
       minPrice,
@@ -38,17 +39,18 @@ export class RoomService {
       maxArea,
       page = 1,
       limit = 10,
+      sort = RoomSortBy.RELEVANCE,
     } = query;
 
     if (minPrice !== undefined && maxPrice !== undefined &&
-        minPrice > maxPrice) {
+      minPrice > maxPrice) {
       throw new BadRequestException(
         'minPrice must not exceed maxPrice',
       );
     }
 
     if (minArea !== undefined && maxArea !== undefined &&
-        minArea > maxArea) {
+      minArea > maxArea) {
       throw new BadRequestException(
         'minArea must not exceed maxArea',
       );
@@ -56,6 +58,7 @@ export class RoomService {
 
     const where = {
       status: RoomStatus.APPROVED,
+      ...(type && { type }),
       ...(city && {
         city: { contains: city, mode: 'insensitive' as const },
       }),
@@ -84,9 +87,9 @@ export class RoomService {
     const [data, total] = await Promise.all([
       this.prisma.room.findMany({
         where,
-        skip: (page - 1) * limit,
+        skip: (page - 1) * take,
         take,
-        orderBy: { createdAt: 'desc' },
+        orderBy: this.buildOrderBy(sort),
       }),
       this.prisma.room.count({ where }),
     ]);
@@ -213,5 +216,26 @@ export class RoomService {
     }
 
     return room;
+  }
+
+  private buildOrderBy(
+    sort: RoomSortBy,
+  ): Prisma.RoomOrderByWithRelationInput[] {
+    switch (sort) {
+      case RoomSortBy.PRICE_ASC:
+        return [{ price: 'asc' }, { createdAt: 'desc' }];
+
+      case RoomSortBy.PRICE_DESC:
+        return [{ price: 'desc' }, { createdAt: 'desc' }];
+
+      case RoomSortBy.NEWEST:
+        return [{ createdAt: 'desc' }];
+
+      case RoomSortBy.RELEVANCE:
+      default:
+        // Tạm thời: ưu tiên tin được cập nhật gần đây.
+        // Khi có điểm phù hợp (lifestyle, khoảng cách...) thì thay thế ở đây.
+        return [{ updatedAt: 'desc' }, { createdAt: 'desc' }];
+    }
   }
 }
