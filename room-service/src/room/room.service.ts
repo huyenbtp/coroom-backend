@@ -13,18 +13,47 @@ import { QueryRoomDto, RoomSortBy } from './dto/query-room.dto.js';
 
 import { type Prisma, RoomStatus } from '../generated/prisma/client.js';
 
+// Chỉ lấy các cột cần của tiện nghi
+const roomWithAmenities = {
+  amenities: {
+    select: {
+      amenity: {
+        select: { id: true, name: true, icon: true },
+      },
+    },
+  },
+} satisfies Prisma.RoomInclude;
+
+type RoomWithAmenities = Prisma.RoomGetPayload<{
+  include: typeof roomWithAmenities;
+}>;
+
 @Injectable()
 export class RoomService {
   constructor(private readonly prisma: PrismaService) { }
 
   async create(landlordId: string, dto: CreateRoomDto) {
-    return this.prisma.room.create({
+    const { amenityIds, ...roomData } = dto;
+
+    if (amenityIds?.length) {
+      await this.ensureAmenitiesExist(amenityIds);
+    }
+
+    const room = await this.prisma.room.create({
       data: {
-        ...dto,
+        ...roomData,
         landlordId,
         status: RoomStatus.PENDING,
+        ...(amenityIds?.length && {
+          amenities: {
+            create: amenityIds.map((amenityId) => ({ amenityId })),
+          },
+        }),
       },
+      include: roomWithAmenities,
     });
+
+    return this.toRoomResponse(room);
   }
 
   // seeker tìm phòng (chỉ phòng đã được approved) 
@@ -37,6 +66,10 @@ export class RoomService {
       maxPrice,
       minArea,
       maxArea,
+      occupants,
+      allowSmoking,
+      allowPets,
+      amenityIds,
       page = 1,
       limit = 10,
       sort = RoomSortBy.RELEVANCE,
@@ -56,11 +89,14 @@ export class RoomService {
       );
     }
 
-    const where = {
+    const where: Prisma.RoomWhereInput = {
       status: RoomStatus.APPROVED,
       ...(type && { type }),
       ...(city && {
-        city: { contains: city, mode: 'insensitive' as const },
+        city: {
+          contains: city,
+          mode: 'insensitive' as const
+        },
       }),
       ...(district && {
         district: {
@@ -79,6 +115,17 @@ export class RoomService {
           ...(minArea !== undefined && { gte: minArea }),
           ...(maxArea !== undefined && { lte: maxArea }),
         },
+      }),
+      ...(occupants !== undefined && {
+        maxOccupants: { gte: occupants },
+      }),
+      ...(allowSmoking !== undefined && { allowSmoking }),
+      ...(allowPets !== undefined && { allowPets }),
+      // Phòng phải có tất cả tiện nghi đã chọn
+      ...(amenityIds?.length && {
+        AND: amenityIds.map((amenityId) => ({
+          amenities: { some: { amenityId } },
+        })),
       }),
     };
 
@@ -107,10 +154,13 @@ export class RoomService {
 
   // landlord tìm các phòng do bản thân đã đăng
   async findMine(landlordId: string, query: QueryRoomDto) {
-    const { page = 1, limit = 10 } = query;
+    const { page = 1, limit = 10, status } = query;
     const take = Math.min(limit, 20);
 
-    const where = { landlordId };
+    const where = {
+      landlordId,
+      ...(status && { status }),
+    };
 
     const [data, total] = await Promise.all([
       this.prisma.room.findMany({
@@ -136,6 +186,7 @@ export class RoomService {
   async findOne(id: string, requesterId?: string) {
     const room = await this.prisma.room.findUnique({
       where: { id },
+      include: roomWithAmenities,
     });
 
     if (!room) {
@@ -150,7 +201,7 @@ export class RoomService {
       throw new NotFoundException('Room not found');
     }
 
-    return room;
+    return this.toRoomResponse(room);
   }
 
   async update(
@@ -158,12 +209,31 @@ export class RoomService {
     landlordId: string,
     dto: UpdateRoomDto,
   ) {
+    const { amenityIds, ...roomData } = dto;
+
     await this.ensureOwner(id, landlordId);
 
-    return this.prisma.room.update({
+    if (amenityIds?.length) {
+      await this.ensureAmenitiesExist(amenityIds);
+    }
+
+    // amenityIds === undefined: giữ nguyên tiện nghi
+    // amenityIds là mảng (kể cả rỗng): thay thế toàn bộ trong 1 lần ghi
+    const room = await this.prisma.room.update({
       where: { id },
-      data: dto,
+      data: {
+        ...roomData,
+        ...(amenityIds !== undefined && {
+          amenities: {
+            deleteMany: {},
+            create: amenityIds.map((amenityId) => ({ amenityId })),
+          },
+        }),
+      },
+      include: roomWithAmenities,
     });
+
+    return this.toRoomResponse(room);
   }
 
   // landlord chuyển trạng thái sang RENTED hoặc HIDDEN
@@ -216,6 +286,27 @@ export class RoomService {
     }
 
     return room;
+  }
+
+  // Mọi amenityId phải tồn tại (đã đảm bảo không trùng ở DTO)
+  private async ensureAmenitiesExist(amenityIds: string[]) {
+    const count = await this.prisma.amenity.count({
+      where: { id: { in: amenityIds } },
+    });
+
+    if (count !== amenityIds.length) {
+      throw new BadRequestException(
+        'One or more amenities do not exist',
+      );
+    }
+  }
+
+  // [{ amenity: {...} }] -> [{ id, name, icon }]
+  private toRoomResponse(room: RoomWithAmenities) {
+    return {
+      ...room,
+      amenities: room.amenities.map((item) => item.amenity),
+    };
   }
 
   private buildOrderBy(

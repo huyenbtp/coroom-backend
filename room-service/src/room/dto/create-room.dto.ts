@@ -1,9 +1,16 @@
 import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
+  IsBoolean,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -54,4 +61,28 @@ export class CreateRoomDto {
   @IsOptional()
   @IsNumber()
   longitude?: number;
+
+  // Số người tối đa được ở trong phòng (mặc định 1 ở DB)
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  maxOccupants?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  allowSmoking?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  allowPets?: boolean;
+
+  // Danh sách id tiện nghi của phòng.
+  // undefined: không đổi (khi update); []: xóa hết tiện nghi
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  amenityIds?: string[];
 }

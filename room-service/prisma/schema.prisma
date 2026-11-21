@@ -34,18 +34,44 @@ model Room {
   type            RoomType
   description     String?
   price           Decimal       @db.Decimal(12, 2)
-  area            Float?
+  area            Float
   address         String
   ward            String?
   district        String?
   city            String
   latitude        Float?
   longitude       Float?
+
+  maxOccupants    Int           @default(1)
+  allowSmoking    Boolean       @default(false)
+  allowPets       Boolean       @default(false)
+
   status          RoomStatus    @default(PENDING)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
+  amenities RoomAmenity[]
+
   @@index([landlordId])
   @@index([city, district])
   @@index([status])
+}
+
+model Amenity {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  icon      String?
+
+  rooms     RoomAmenity[]
+}
+
+model RoomAmenity {
+  roomId    String
+  amenityId String
+
+  room      Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  amenity   Amenity @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, amenityId])
+  @@index([amenityId])
 }

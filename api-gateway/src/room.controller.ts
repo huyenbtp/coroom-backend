@@ -78,6 +78,24 @@ export class RoomController {
     );
   }
 
+  // Xem chi tiết phòng của tôi - chủ trọ
+  @Get('mine/:id')
+  @UseGuards(JwtGuard, RolesGuard)
+  @Roles('LANDLORD')
+  findOneOfMine(
+    @Param('id') id: string,
+    @Req() req: Request & { user: any },
+  ) {
+    return this.httpClient.get(
+      `${process.env.ROOM_SERVICE_URL}/rooms/${id}`,
+      {
+        headers: {
+          'x-user-id': req.user.sub,
+        },
+      },
+    );
+  }
+
   // Cập nhật thông tin phòng - chỉ landlord
   @Patch(':id')
   @UseGuards(JwtGuard, RolesGuard)
