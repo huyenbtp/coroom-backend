@@ -7,6 +7,7 @@ import { AuthController } from './auth.controller.js';
 import { UserController } from './user.controller.js';
 import { RoomController } from './room.controller.js';
 import { AmenityController } from './amenity.controller.js';
+import { MatchingController } from './matching.controller.js';
 import { GatewayHttpModule } from './common/http/http.module.js';
 
 @Module({
@@ -23,6 +24,7 @@ import { GatewayHttpModule } from './common/http/http.module.js';
     UserController,
     RoomController,
     AmenityController,
+    MatchingController,
   ],
   providers: [AppService],
 })
