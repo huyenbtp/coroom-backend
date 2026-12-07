@@ -1,0 +1,63 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum GenderPreference {
+  MALE
+  FEMALE
+  ANY
+}
+
+enum SleepSchedule {
+  EARLY_BIRD
+  NORMAL
+  NIGHT_OWL
+}
+
+enum PetType {
+  NONE
+  CAT
+  DOG
+  OTHER
+}
+
+model RoommateProfile {
+  id                  String              @id @default(uuid())
+  userId              String              @unique
+  budgetMin           Int
+  budgetMax           Int
+  moveInDate          DateTime?
+  gender              Gender
+  genderPreference    GenderPreference    @default(ANY)
+  smoking             Boolean             @default(false)
+  petFriendly         Boolean             @default(false)
+  petType             PetType             @default(NONE)
+  cleanlinessLevel    Int                 @default(3)
+  sleepSchedule       SleepSchedule       @default(NORMAL)
+  provinceName        String
+  wardName            String
+  bio                 String?
+  isFinding           Boolean             @default(true)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  @@index([isFinding])
+  @@index([provinceName, wardName])
+  @@index([budgetMin, budgetMax])
+}
