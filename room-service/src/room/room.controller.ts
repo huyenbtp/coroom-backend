@@ -15,6 +15,7 @@ import { RoomService } from './room.service.js';
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
 import { UpdateRoomStatusDto } from './dto/update-room-status.dto.js';
+import { ModerateRoomDto } from './dto/moderate-room.dto.js';
 import { QueryRoomDto } from './dto/query-room.dto.js';
 
 @Controller('rooms')
@@ -89,6 +90,20 @@ export class RoomController {
     return this.roomService.updateStatus(
       id,
       this.requireUserId(userId),
+      dto,
+    );
+  }
+
+  // admin kiểm duyệt phòng (APPROVED hoặc REJECTED)
+  @Patch(':id/moderate')
+  moderate(
+    @Param('id') id: string,
+    @Headers('x-user-id') adminId: string,
+    @Body() dto: ModerateRoomDto,
+  ) {
+    return this.roomService.moderate(
+      id,
+      this.requireUserId(adminId),
       dto,
     );
   }

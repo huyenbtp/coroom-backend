@@ -9,9 +9,14 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
 import { UpdateRoomStatusDto } from './dto/update-room-status.dto.js';
+import { ModerateRoomDto } from './dto/moderate-room.dto.js';
 import { QueryRoomDto, RoomSortBy } from './dto/query-room.dto.js';
 
-import { type Prisma, RoomStatus } from '../generated/prisma/client.js';
+import {
+  type Prisma,
+  ModerationStatus,
+  RoomStatus,
+} from '../generated/prisma/client.js';
 
 // Chỉ lấy các cột cần của tiện nghi
 const roomWithAmenities = {
@@ -258,6 +263,65 @@ export class RoomService {
       where: { id },
       data: { status: dto.status },
     });
+  }
+
+  // admin kiểm duyệt phòng (APPROVED hoặc REJECTED)
+  async moderate(
+    id: string,
+    adminId: string,
+    dto: ModerateRoomDto,
+  ) {
+    const room = await this.prisma.room.findUnique({
+      where: { id },
+    });
+
+    if (!room) {
+      throw new NotFoundException('Room not found');
+    }
+
+    if (room.status !== RoomStatus.PENDING) {
+      throw new BadRequestException(
+        'Only pending rooms can be moderated',
+      );
+    }
+
+    const trimmedReason = dto.reason?.trim() || null;
+
+    if (dto.status === ModerationStatus.REJECTED && !trimmedReason) {
+      throw new BadRequestException(
+        'Rejection reason is required when rejecting a room',
+      );
+    }
+
+    const nextStatus =
+      dto.status === ModerationStatus.APPROVED
+        ? RoomStatus.APPROVED
+        : RoomStatus.REJECTED;
+
+    const [updatedRoom, moderationLog] = await this.prisma.$transaction([
+      this.prisma.room.update({
+        where: { id },
+        data: {
+          status: nextStatus,
+          rejectionReason:
+            dto.status === ModerationStatus.REJECTED ? trimmedReason : null,
+        },
+        include: roomWithAmenities,
+      }),
+      this.prisma.roomModerationLog.create({
+        data: {
+          roomId: id,
+          adminId,
+          status: dto.status,
+          reason: trimmedReason,
+        },
+      }),
+    ]);
+
+    return {
+      ...this.toRoomResponse(updatedRoom),
+      moderationLog,
+    };
   }
 
   async remove(id: string, landlordId: string) {

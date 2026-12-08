@@ -27,6 +27,11 @@ enum RoomStatus {
   HIDDEN
 }
 
+enum ModerationStatus {
+  APPROVED
+  REJECTED
+}
+
 model Room {
   id              String        @id @default(uuid())
   landlordId      String
@@ -47,14 +52,30 @@ model Room {
   allowPets       Boolean       @default(false)
 
   status          RoomStatus    @default(PENDING)
+  rejectionReason String?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
-  amenities RoomAmenity[]
+  amenities       RoomAmenity[]
+  moderationLogs  RoomModerationLog[]
 
   @@index([landlordId])
   @@index([city, district])
   @@index([status])
+}
+
+model RoomModerationLog {
+  id        String           @id @default(uuid())
+  roomId    String
+  adminId   String
+  status    ModerationStatus
+  reason    String?
+  createdAt DateTime         @default(now())
+
+  room      Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId])
+  @@index([adminId])
 }
 
 model Amenity {

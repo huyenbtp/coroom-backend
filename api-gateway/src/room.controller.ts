@@ -132,6 +132,26 @@ export class RoomController {
     );
   }
 
+  // Kiểm duyệt phòng (duyệt / từ chối) - chỉ ADMIN
+  @Patch(':id/moderate')
+  @UseGuards(JwtGuard, RolesGuard)
+  @Roles('ADMIN')
+  moderate(
+    @Param('id') id: string,
+    @Req() req: Request & { user: any },
+    @Body() body: any,
+  ) {
+    console.log("hit");
+    
+    return this.httpClient.patch(
+      `${process.env.ROOM_SERVICE_URL}/rooms/${id}/moderate`,
+      body,
+      {
+        'x-user-id': req.user.sub,
+      },
+    );
+  }
+
   // Xóa tin đăng phòng
   @Delete(':id')
   @UseGuards(JwtGuard, RolesGuard)
