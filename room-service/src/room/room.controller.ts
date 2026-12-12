@@ -41,13 +41,13 @@ export class RoomController {
     );
   }
 
-  // seeker tìm phòng (chỉ phòng đã được approved) 
+  // Tìm kiếm phòng công khai (chỉ phòng đã được APPROVED)
   @Get()
-  findAll(@Query() query: QueryRoomDto) {
-    return this.roomService.findAll(query);
+  findPublic(@Query() query: QueryRoomDto) {
+    return this.roomService.findPublic(query);
   }
 
-  // landlord tìm các phòng do bản thân đã đăng
+  // Landlord tìm các phòng do bản thân đã đăng
   @Get('mine')
   findMine(
     @Headers('x-user-id') userId: string,
@@ -59,12 +59,42 @@ export class RoomController {
     );
   }
 
-  @Get(':id')
-  findOne(
+  // Landlord xem chi tiết phòng do bản thân đăng (kèm moderationLogs)
+  @Get('mine/:id')
+  findOneOfMine(
     @Param('id') id: string,
-    @Headers('x-user-id') userId?: string,
+    @Headers('x-user-id') userId: string,
   ) {
-    return this.roomService.findOne(id, userId);
+    return this.roomService.findOneOfMine(
+      id,
+      this.requireUserId(userId),
+    );
+  }
+
+  // Admin tìm kiếm tất cả phòng trên hệ thống
+  @Get('admin')
+  findAllForAdmin(
+    @Headers('x-user-id') adminId: string,
+    @Query() query: QueryRoomDto,
+  ) {
+    this.requireUserId(adminId);
+    return this.roomService.findAllForAdmin(query);
+  }
+
+  // Admin xem chi tiết bất kỳ phòng nào trên hệ thống
+  @Get('admin/:id')
+  findOneForAdmin(
+    @Param('id') id: string,
+    @Headers('x-user-id') adminId: string,
+  ) {
+    this.requireUserId(adminId);
+    return this.roomService.findOneForAdmin(id);
+  }
+
+  // Xem chi tiết phòng công khai (chỉ phòng đã được APPROVED)
+  @Get(':id')
+  findPublicOne(@Param('id') id: string) {
+    return this.roomService.findPublicOne(id);
   }
 
   @Patch(':id')

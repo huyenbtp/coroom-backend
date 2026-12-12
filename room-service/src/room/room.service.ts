@@ -29,6 +29,13 @@ const roomWithAmenities = {
   },
 } satisfies Prisma.RoomInclude;
 
+const roomWithDetails = {
+  ...roomWithAmenities,
+  moderationLogs: {
+    orderBy: { createdAt: 'desc' },
+  },
+} satisfies Prisma.RoomInclude;
+
 type RoomWithAmenities = Prisma.RoomGetPayload<{
   include: typeof roomWithAmenities;
 }>;
@@ -61,108 +68,32 @@ export class RoomService {
     return this.toRoomResponse(room);
   }
 
-  // seeker tìm phòng (chỉ phòng đã được approved) 
-  async findAll(query: QueryRoomDto) {
-    const {
-      type,
-      city,
-      district,
-      minPrice,
-      maxPrice,
-      minArea,
-      maxArea,
-      occupants,
-      allowSmoking,
-      allowPets,
-      amenityIds,
-      page = 1,
-      limit = 10,
-      sort = RoomSortBy.RELEVANCE,
-    } = query;
-
-    if (minPrice !== undefined && maxPrice !== undefined &&
-      minPrice > maxPrice) {
-      throw new BadRequestException(
-        'minPrice must not exceed maxPrice',
-      );
-    }
-
-    if (minArea !== undefined && maxArea !== undefined &&
-      minArea > maxArea) {
-      throw new BadRequestException(
-        'minArea must not exceed maxArea',
-      );
-    }
-
+  // Tìm kiếm phòng công khai (chỉ phòng đã được APPROVED - dành cho seeker và landlord)
+  async findPublic(query: QueryRoomDto) {
     const where: Prisma.RoomWhereInput = {
+      ...this.buildSearchWhere(query),
       status: RoomStatus.APPROVED,
-      ...(type && { type }),
-      ...(city && {
-        city: {
-          contains: city,
-          mode: 'insensitive' as const
-        },
-      }),
-      ...(district && {
-        district: {
-          contains: district,
-          mode: 'insensitive' as const,
-        },
-      }),
-      ...((minPrice !== undefined || maxPrice !== undefined) && {
-        price: {
-          ...(minPrice !== undefined && { gte: minPrice }),
-          ...(maxPrice !== undefined && { lte: maxPrice }),
-        },
-      }),
-      ...((minArea !== undefined || maxArea !== undefined) && {
-        area: {
-          ...(minArea !== undefined && { gte: minArea }),
-          ...(maxArea !== undefined && { lte: maxArea }),
-        },
-      }),
-      ...(occupants !== undefined && {
-        maxOccupants: { gte: occupants },
-      }),
-      ...(allowSmoking !== undefined && { allowSmoking }),
-      ...(allowPets !== undefined && { allowPets }),
-      // Phòng phải có tất cả tiện nghi đã chọn
-      ...(amenityIds?.length && {
-        AND: amenityIds.map((amenityId) => ({
-          amenities: { some: { amenityId } },
-        })),
-      }),
     };
 
-    const take = Math.min(limit, 20);
-
-    const [data, total] = await Promise.all([
-      this.prisma.room.findMany({
-        where,
-        skip: (page - 1) * take,
-        take,
-        orderBy: this.buildOrderBy(sort),
-      }),
-      this.prisma.room.count({ where }),
-    ]);
-
-    return {
-      data,
-      meta: {
-        page,
-        limit: take,
-        total,
-        totalPages: Math.ceil(total / take),
-      },
-    };
+    return this.paginateRooms(where, query);
   }
 
-  // landlord tìm các phòng do bản thân đã đăng
+  // Admin tìm kiếm tất cả phòng trên hệ thống (mọi trạng thái, có thể lọc theo status và landlordId)
+  async findAllForAdmin(query: QueryRoomDto) {
+    const where: Prisma.RoomWhereInput = {
+      ...this.buildSearchWhere(query),
+      ...(query.status && { status: query.status }),
+    };
+
+    return this.paginateRooms(where, query);
+  }
+
+  // Landlord tìm các phòng do bản thân đã đăng
   async findMine(landlordId: string, query: QueryRoomDto) {
     const { page = 1, limit = 10, status } = query;
     const take = Math.min(limit, 20);
 
-    const where = {
+    const where: Prisma.RoomWhereInput = {
       landlordId,
       ...(status && { status }),
     };
@@ -188,21 +119,42 @@ export class RoomService {
     };
   }
 
-  async findOne(id: string, requesterId?: string) {
+  // Xem chi tiết phòng công khai (chỉ phòng đã được APPROVED)
+  async findPublicOne(id: string) {
     const room = await this.prisma.room.findUnique({
       where: { id },
       include: roomWithAmenities,
     });
 
-    if (!room) {
+    if (!room || room.status !== RoomStatus.APPROVED) {
       throw new NotFoundException('Room not found');
     }
 
-    // Tin chưa được duyệt chỉ hiển thị với chủ sở hữu.
-    if (
-      room.status !== RoomStatus.APPROVED &&
-      room.landlordId !== requesterId
-    ) {
+    return this.toRoomResponse(room);
+  }
+
+  // Landlord xem chi tiết phòng do chính mình đăng (mọi trạng thái, kèm moderationLogs)
+  async findOneOfMine(id: string, landlordId: string) {
+    const room = await this.prisma.room.findUnique({
+      where: { id },
+      include: roomWithDetails,
+    });
+
+    if (!room || room.landlordId !== landlordId) {
+      throw new NotFoundException('Room not found');
+    }
+
+    return this.toRoomResponse(room);
+  }
+
+  // Admin xem chi tiết bất kỳ phòng nào trên hệ thống (không giới hạn trạng thái hay chủ sở hữu)
+  async findOneForAdmin(id: string) {
+    const room = await this.prisma.room.findUnique({
+      where: { id },
+      include: roomWithDetails,
+    });
+
+    if (!room) {
       throw new NotFoundException('Room not found');
     }
 
@@ -366,10 +318,120 @@ export class RoomService {
   }
 
   // [{ amenity: {...} }] -> [{ id, name, icon }]
-  private toRoomResponse(room: RoomWithAmenities) {
+  private toRoomResponse<T extends RoomWithAmenities>(room: T) {
     return {
       ...room,
       amenities: room.amenities.map((item) => item.amenity),
+    };
+  }
+
+  private buildSearchWhere(query: QueryRoomDto): Prisma.RoomWhereInput {
+    const {
+      landlordId,
+      type,
+      city,
+      district,
+      minPrice,
+      maxPrice,
+      minArea,
+      maxArea,
+      occupants,
+      allowSmoking,
+      allowPets,
+      amenityIds,
+    } = query;
+
+    if (
+      minPrice !== undefined &&
+      maxPrice !== undefined &&
+      minPrice > maxPrice
+    ) {
+      throw new BadRequestException(
+        'minPrice must not exceed maxPrice',
+      );
+    }
+
+    if (
+      minArea !== undefined &&
+      maxArea !== undefined &&
+      minArea > maxArea
+    ) {
+      throw new BadRequestException(
+        'minArea must not exceed maxArea',
+      );
+    }
+
+    return {
+      ...(landlordId && { landlordId }),
+      ...(type && { type }),
+      ...(city && {
+        city: {
+          contains: city,
+          mode: 'insensitive' as const,
+        },
+      }),
+      ...(district && {
+        district: {
+          contains: district,
+          mode: 'insensitive' as const,
+        },
+      }),
+      ...((minPrice !== undefined || maxPrice !== undefined) && {
+        price: {
+          ...(minPrice !== undefined && { gte: minPrice }),
+          ...(maxPrice !== undefined && { lte: maxPrice }),
+        },
+      }),
+      ...((minArea !== undefined || maxArea !== undefined) && {
+        area: {
+          ...(minArea !== undefined && { gte: minArea }),
+          ...(maxArea !== undefined && { lte: maxArea }),
+        },
+      }),
+      ...(occupants !== undefined && {
+        maxOccupants: { gte: occupants },
+      }),
+      ...(allowSmoking !== undefined && { allowSmoking }),
+      ...(allowPets !== undefined && { allowPets }),
+      // Phòng phải có tất cả tiện nghi đã chọn
+      ...(amenityIds?.length && {
+        AND: amenityIds.map((amenityId) => ({
+          amenities: { some: { amenityId } },
+        })),
+      }),
+    };
+  }
+
+  private async paginateRooms(
+    where: Prisma.RoomWhereInput,
+    query: QueryRoomDto,
+  ) {
+    const {
+      page = 1,
+      limit = 10,
+      sort = RoomSortBy.RELEVANCE,
+    } = query;
+
+    const take = Math.min(limit, 20);
+
+    const [data, total] = await Promise.all([
+      this.prisma.room.findMany({
+        where,
+        skip: (page - 1) * take,
+        take,
+        orderBy: this.buildOrderBy(sort),
+      }),
+      this.prisma.room.count({ where }),
+    ]);
+
+    return {
+      data,
+      meta: {
+        page,
+        limit: take,
+        total,
+        totalPages: Math.ceil(total / take),
+      },
     };
   }
 

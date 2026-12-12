@@ -41,6 +41,10 @@ const toStringArray = ({ value }: { value: unknown }) => {
 
 export class QueryRoomDto {
   @IsOptional()
+  @IsUUID('all')
+  landlordId?: string;
+
+  @IsOptional()
   @IsIn(['BOARDING_HOUSE', 'APARTMENT', 'DORMITORY', 'WHOLE_HOUSE'])
   type?: 'BOARDING_HOUSE' | 'APARTMENT' | 'DORMITORY' | 'WHOLE_HOUSE';
 

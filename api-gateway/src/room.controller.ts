@@ -42,9 +42,9 @@ export class RoomController {
     );
   }
 
-  // Tìm kiếm phòng - công khai
+  // Tìm kiếm phòng công khai (chỉ phòng đã được APPROVED)
   @Get()
-  findAll(@Query() query: Record<string, any>) {
+  findPublic(@Query() query: Record<string, any>) {
     return this.httpClient.get(
       `${process.env.ROOM_SERVICE_URL}/rooms`,
       { params: query },
@@ -70,15 +70,7 @@ export class RoomController {
     );
   }
 
-  // Xem chi tiết phòng - công khai
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.httpClient.get(
-      `${process.env.ROOM_SERVICE_URL}/rooms/${id}`,
-    );
-  }
-
-  // Xem chi tiết phòng của tôi - chủ trọ
+  // Xem chi tiết phòng của tôi - chỉ chủ phòng
   @Get('mine/:id')
   @UseGuards(JwtGuard, RolesGuard)
   @Roles('LANDLORD')
@@ -87,12 +79,57 @@ export class RoomController {
     @Req() req: Request & { user: any },
   ) {
     return this.httpClient.get(
-      `${process.env.ROOM_SERVICE_URL}/rooms/${id}`,
+      `${process.env.ROOM_SERVICE_URL}/rooms/mine/${id}`,
       {
         headers: {
           'x-user-id': req.user.sub,
         },
       },
+    );
+  }
+
+  // Tìm kiếm tất cả phòng trên hệ thống - chỉ ADMIN
+  @Get('admin')
+  @UseGuards(JwtGuard, RolesGuard)
+  @Roles('ADMIN')
+  findAllForAdmin(
+    @Req() req: Request & { user: any },
+    @Query() query: Record<string, any>,
+  ) {
+    return this.httpClient.get(
+      `${process.env.ROOM_SERVICE_URL}/rooms/admin`,
+      {
+        params: query,
+        headers: {
+          'x-user-id': req.user.sub,
+        },
+      },
+    );
+  }
+
+  // Xem chi tiết bất kỳ phòng nào trên hệ thống - chỉ ADMIN
+  @Get('admin/:id')
+  @UseGuards(JwtGuard, RolesGuard)
+  @Roles('ADMIN')
+  findOneForAdmin(
+    @Param('id') id: string,
+    @Req() req: Request & { user: any },
+  ) {
+    return this.httpClient.get(
+      `${process.env.ROOM_SERVICE_URL}/rooms/admin/${id}`,
+      {
+        headers: {
+          'x-user-id': req.user.sub,
+        },
+      },
+    );
+  }
+
+  // Xem chi tiết phòng công khai (chỉ phòng đã được APPROVED)
+  @Get(':id')
+  findPublicOne(@Param('id') id: string) {
+    return this.httpClient.get(
+      `${process.env.ROOM_SERVICE_URL}/rooms/${id}`,
     );
   }
 
