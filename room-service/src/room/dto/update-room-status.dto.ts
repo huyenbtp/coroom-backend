@@ -1,7 +1,7 @@
 import { IsEnum } from 'class-validator';
 
 export enum LandlordRoomStatus {
-  RENTED = 'RENTED',
+  ACTIVE = 'ACTIVE',
   HIDDEN = 'HIDDEN',
 }
 

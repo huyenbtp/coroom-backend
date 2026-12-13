@@ -9,12 +9,14 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
 import { UpdateRoomStatusDto } from './dto/update-room-status.dto.js';
+import { UpdateRoomRentedDto } from './dto/update-room-rented.dto.js';
 import { ModerateRoomDto } from './dto/moderate-room.dto.js';
 import { QueryRoomDto, RoomSortBy } from './dto/query-room.dto.js';
 
 import {
   type Prisma,
   ModerationStatus,
+  RoomApprovalStatus,
   RoomStatus,
 } from '../generated/prisma/client.js';
 
@@ -55,7 +57,9 @@ export class RoomService {
       data: {
         ...roomData,
         landlordId,
+        approvalStatus: RoomApprovalStatus.PENDING,
         status: RoomStatus.PENDING,
+        isRented: false,
         ...(amenityIds?.length && {
           amenities: {
             create: amenityIds.map((amenityId) => ({ amenityId })),
@@ -68,20 +72,22 @@ export class RoomService {
     return this.toRoomResponse(room);
   }
 
-  // Tìm kiếm phòng công khai (chỉ phòng đã được APPROVED - dành cho seeker và landlord)
+  // Tìm kiếm phòng công khai (chỉ phòng ACTIVE đã được APPROVED - dành cho seeker và landlord)
   async findPublic(query: QueryRoomDto) {
     const where: Prisma.RoomWhereInput = {
       ...this.buildSearchWhere(query),
-      status: RoomStatus.APPROVED,
+      approvalStatus: RoomApprovalStatus.APPROVED,
+      status: RoomStatus.ACTIVE,
     };
 
     return this.paginateRooms(where, query);
   }
 
-  // Admin tìm kiếm tất cả phòng trên hệ thống (mọi trạng thái, có thể lọc theo status và landlordId)
+  // Admin tìm kiếm tất cả phòng trên hệ thống (mọi trạng thái, có thể lọc theo status, approvalStatus và landlordId)
   async findAllForAdmin(query: QueryRoomDto) {
     const where: Prisma.RoomWhereInput = {
       ...this.buildSearchWhere(query),
+      ...(query.approvalStatus && { approvalStatus: query.approvalStatus }),
       ...(query.status && { status: query.status }),
     };
 
@@ -90,11 +96,12 @@ export class RoomService {
 
   // Landlord tìm các phòng do bản thân đã đăng
   async findMine(landlordId: string, query: QueryRoomDto) {
-    const { page = 1, limit = 10, status } = query;
+    const { page = 1, limit = 10, status, approvalStatus } = query;
     const take = Math.min(limit, 20);
 
     const where: Prisma.RoomWhereInput = {
       landlordId,
+      ...(approvalStatus && { approvalStatus }),
       ...(status && { status }),
     };
 
@@ -119,14 +126,18 @@ export class RoomService {
     };
   }
 
-  // Xem chi tiết phòng công khai (chỉ phòng đã được APPROVED)
+  // Xem chi tiết phòng công khai (chỉ phòng ACTIVE đã được APPROVED)
   async findPublicOne(id: string) {
     const room = await this.prisma.room.findUnique({
       where: { id },
       include: roomWithAmenities,
     });
 
-    if (!room || room.status !== RoomStatus.APPROVED) {
+    if (
+      !room ||
+      room.status !== RoomStatus.ACTIVE ||
+      room.approvalStatus !== RoomApprovalStatus.APPROVED
+    ) {
       throw new NotFoundException('Room not found');
     }
 
@@ -174,12 +185,16 @@ export class RoomService {
       await this.ensureAmenitiesExist(amenityIds);
     }
 
+    // Sửa thông tin phòng phải kiểm duyệt lại (giữ nguyên isRented).
     // amenityIds === undefined: giữ nguyên tiện nghi
     // amenityIds là mảng (kể cả rỗng): thay thế toàn bộ trong 1 lần ghi
     const room = await this.prisma.room.update({
       where: { id },
       data: {
         ...roomData,
+        approvalStatus: RoomApprovalStatus.PENDING,
+        status: RoomStatus.PENDING,
+        rejectionReason: null,
         ...(amenityIds !== undefined && {
           amenities: {
             deleteMany: {},
@@ -193,7 +208,7 @@ export class RoomService {
     return this.toRoomResponse(room);
   }
 
-  // landlord chuyển trạng thái sang RENTED hoặc HIDDEN
+  // Landlord ẩn (HIDDEN) hoặc hiển thị lại (ACTIVE) bài đăng đã được duyệt
   async updateStatus(
     id: string,
     landlordId: string,
@@ -201,13 +216,9 @@ export class RoomService {
   ) {
     const room = await this.ensureOwner(id, landlordId);
 
-    if (
-      room.status !== RoomStatus.APPROVED &&
-      room.status !== RoomStatus.RENTED &&
-      room.status !== RoomStatus.HIDDEN
-    ) {
+    if (room.approvalStatus !== RoomApprovalStatus.APPROVED) {
       throw new BadRequestException(
-        'This room status cannot be changed by the landlord',
+        'Only approved rooms can change display status',
       );
     }
 
@@ -217,7 +228,21 @@ export class RoomService {
     });
   }
 
-  // admin kiểm duyệt phòng (APPROVED hoặc REJECTED)
+  // Landlord đánh dấu phòng đã thuê / chưa thuê (độc lập với RoomStatus)
+  async updateRented(
+    id: string,
+    landlordId: string,
+    dto: UpdateRoomRentedDto,
+  ) {
+    await this.ensureOwner(id, landlordId);
+
+    return this.prisma.room.update({
+      where: { id },
+      data: { isRented: dto.isRented },
+    });
+  }
+
+  // Admin kiểm duyệt phòng (APPROVED -> ACTIVE, REJECTED -> REJECTED)
   async moderate(
     id: string,
     adminId: string,
@@ -231,7 +256,7 @@ export class RoomService {
       throw new NotFoundException('Room not found');
     }
 
-    if (room.status !== RoomStatus.PENDING) {
+    if (room.approvalStatus !== RoomApprovalStatus.PENDING) {
       throw new BadRequestException(
         'Only pending rooms can be moderated',
       );
@@ -245,18 +270,21 @@ export class RoomService {
       );
     }
 
-    const nextStatus =
-      dto.status === ModerationStatus.APPROVED
-        ? RoomStatus.APPROVED
-        : RoomStatus.REJECTED;
+    const isApproved = dto.status === ModerationStatus.APPROVED;
+    const nextApprovalStatus = isApproved
+      ? RoomApprovalStatus.APPROVED
+      : RoomApprovalStatus.REJECTED;
+    const nextStatus = isApproved
+      ? RoomStatus.ACTIVE
+      : RoomStatus.REJECTED;
 
     const [updatedRoom, moderationLog] = await this.prisma.$transaction([
       this.prisma.room.update({
         where: { id },
         data: {
+          approvalStatus: nextApprovalStatus,
           status: nextStatus,
-          rejectionReason:
-            dto.status === ModerationStatus.REJECTED ? trimmedReason : null,
+          rejectionReason: isApproved ? null : trimmedReason,
         },
         include: roomWithAmenities,
       }),

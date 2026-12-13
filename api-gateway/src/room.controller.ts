@@ -42,7 +42,7 @@ export class RoomController {
     );
   }
 
-  // Tìm kiếm phòng công khai (chỉ phòng đã được APPROVED)
+  // Tìm kiếm phòng công khai (chỉ phòng ACTIVE đã được APPROVED)
   @Get()
   findPublic(@Query() query: Record<string, any>) {
     return this.httpClient.get(
@@ -125,7 +125,7 @@ export class RoomController {
     );
   }
 
-  // Xem chi tiết phòng công khai (chỉ phòng đã được APPROVED)
+  // Xem chi tiết phòng công khai (chỉ phòng ACTIVE đã được APPROVED)
   @Get(':id')
   findPublicOne(@Param('id') id: string) {
     return this.httpClient.get(
@@ -151,7 +151,7 @@ export class RoomController {
     );
   }
 
-  // Cập nhật trạng thái phòng
+  // Cập nhật trạng thái hiển thị phòng (ACTIVE / HIDDEN) - chỉ LANDLORD
   @Patch(':id/status')
   @UseGuards(JwtGuard, RolesGuard)
   @Roles('LANDLORD')
@@ -162,6 +162,24 @@ export class RoomController {
   ) {
     return this.httpClient.patch(
       `${process.env.ROOM_SERVICE_URL}/rooms/${id}/status`,
+      body,
+      {
+        'x-user-id': req.user.sub,
+      },
+    );
+  }
+
+  // Cập nhật trạng thái cho thuê phòng (isRented) - chỉ LANDLORD
+  @Patch(':id/rented')
+  @UseGuards(JwtGuard, RolesGuard)
+  @Roles('LANDLORD')
+  updateRented(
+    @Param('id') id: string,
+    @Req() req: Request & { user: any },
+    @Body() body: any,
+  ) {
+    return this.httpClient.patch(
+      `${process.env.ROOM_SERVICE_URL}/rooms/${id}/rented`,
       body,
       {
         'x-user-id': req.user.sub,

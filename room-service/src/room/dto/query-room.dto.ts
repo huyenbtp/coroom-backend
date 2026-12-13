@@ -14,6 +14,11 @@ import {
   Min,
 } from 'class-validator';
 
+import {
+  RoomApprovalStatus,
+  RoomStatus,
+} from '../../generated/prisma/client.js';
+
 export enum RoomSortBy {
   RELEVANCE = 'relevance',
   NEWEST = 'newest',
@@ -108,8 +113,12 @@ export class QueryRoomDto {
   amenityIds?: string[];
 
   @IsOptional()
-  @IsIn(['PENDING', 'APPROVED', 'REJECTED', 'RENTED', 'HIDDEN'])
-  status?: 'PENDING' | 'APPROVED' | 'REJECTED' | 'RENTED' | 'HIDDEN';
+  @IsEnum(RoomApprovalStatus)
+  approvalStatus?: RoomApprovalStatus;
+
+  @IsOptional()
+  @IsEnum(RoomStatus)
+  status?: RoomStatus;
 
   @IsOptional()
   @Type(() => Number)

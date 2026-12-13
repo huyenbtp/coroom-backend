@@ -15,6 +15,7 @@ import { RoomService } from './room.service.js';
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
 import { UpdateRoomStatusDto } from './dto/update-room-status.dto.js';
+import { UpdateRoomRentedDto } from './dto/update-room-rented.dto.js';
 import { ModerateRoomDto } from './dto/moderate-room.dto.js';
 import { QueryRoomDto } from './dto/query-room.dto.js';
 
@@ -41,7 +42,7 @@ export class RoomController {
     );
   }
 
-  // Tìm kiếm phòng công khai (chỉ phòng đã được APPROVED)
+  // Tìm kiếm phòng công khai (chỉ phòng ACTIVE đã được APPROVED)
   @Get()
   findPublic(@Query() query: QueryRoomDto) {
     return this.roomService.findPublic(query);
@@ -91,7 +92,7 @@ export class RoomController {
     return this.roomService.findOneForAdmin(id);
   }
 
-  // Xem chi tiết phòng công khai (chỉ phòng đã được APPROVED)
+  // Xem chi tiết phòng công khai (chỉ phòng ACTIVE đã được APPROVED)
   @Get(':id')
   findPublicOne(@Param('id') id: string) {
     return this.roomService.findPublicOne(id);
@@ -110,7 +111,7 @@ export class RoomController {
     );
   }
 
-  // landlord chuyển trạng thái sang RENTED hoặc HIDDEN
+  // Landlord ẩn (HIDDEN) hoặc hiển thị lại (ACTIVE) bài đăng
   @Patch(':id/status')
   updateStatus(
     @Param('id') id: string,
@@ -118,6 +119,20 @@ export class RoomController {
     @Body() dto: UpdateRoomStatusDto,
   ) {
     return this.roomService.updateStatus(
+      id,
+      this.requireUserId(userId),
+      dto,
+    );
+  }
+
+  // Landlord đánh dấu phòng đã thuê / chưa thuê (isRented)
+  @Patch(':id/rented')
+  updateRented(
+    @Param('id') id: string,
+    @Headers('x-user-id') userId: string,
+    @Body() dto: UpdateRoomRentedDto,
+  ) {
+    return this.roomService.updateRented(
       id,
       this.requireUserId(userId),
       dto,
