@@ -567,6 +567,80 @@ describe('RoomService', () => {
         { whitelist: true, forbidNonWhitelisted: true },
       );
       expect(nonWhitelisted.length).toBeGreaterThan(0);
+
+      // q is trimmed and valid
+      const withKeyword = plainToInstance(QueryRoomDto, { q: '  Le Loi  ' });
+      expect(await validate(withKeyword)).toHaveLength(0);
+      expect(withKeyword.q).toBe('Le Loi');
+    });
+  });
+
+  describe('keyword search (q)', () => {
+    const expectedOr = [
+      { title: { contains: 'Le Loi', mode: 'insensitive' } },
+      { address: { contains: 'Le Loi', mode: 'insensitive' } },
+    ];
+
+    it('filters by title or address in findPublic', async () => {
+      prisma.room.findMany.mockResolvedValue([]);
+      prisma.room.count.mockResolvedValue(0);
+
+      const query = plainToInstance(QueryRoomDto, { q: '  Le Loi  ' });
+      await service.findPublic(query);
+
+      expect(prisma.room.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            OR: expectedOr,
+            approvalStatus: RoomApprovalStatus.APPROVED,
+            status: RoomStatus.ACTIVE,
+          }),
+        }),
+      );
+    });
+
+    it('filters by title or address in findAllForAdmin', async () => {
+      prisma.room.findMany.mockResolvedValue([]);
+      prisma.room.count.mockResolvedValue(0);
+
+      const query = plainToInstance(QueryRoomDto, { q: 'Le Loi' });
+      await service.findAllForAdmin(query);
+
+      expect(prisma.room.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            OR: expectedOr,
+          }),
+        }),
+      );
+    });
+
+    it('filters by title or address in findMine', async () => {
+      prisma.room.findMany.mockResolvedValue([]);
+      prisma.room.count.mockResolvedValue(0);
+
+      const query = plainToInstance(QueryRoomDto, { q: 'Le Loi' });
+      await service.findMine('landlord-1', query);
+
+      expect(prisma.room.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            landlordId: 'landlord-1',
+            OR: expectedOr,
+          }),
+        }),
+      );
+    });
+
+    it('ignores blank or whitespace-only q', async () => {
+      prisma.room.findMany.mockResolvedValue([]);
+      prisma.room.count.mockResolvedValue(0);
+
+      const query = plainToInstance(QueryRoomDto, { q: '   ' });
+      await service.findPublic(query);
+
+      const whereArg = prisma.room.findMany.mock.calls[0][0].where;
+      expect(whereArg).not.toHaveProperty('OR');
     });
   });
 });

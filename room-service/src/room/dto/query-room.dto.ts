@@ -45,6 +45,14 @@ const toStringArray = ({ value }: { value: unknown }) => {
 };
 
 export class QueryRoomDto {
+  // Tìm kiếm theo từ khóa (tiêu đề, địa chỉ)
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  q?: string;
+
   @IsOptional()
   @IsUUID('all')
   landlordId?: string;

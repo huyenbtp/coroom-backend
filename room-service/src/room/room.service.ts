@@ -96,10 +96,11 @@ export class RoomService {
 
   // Landlord tìm các phòng do bản thân đã đăng
   async findMine(landlordId: string, query: QueryRoomDto) {
-    const { page = 1, limit = 10, status, approvalStatus } = query;
+    const { page = 1, limit = 10, status, approvalStatus, q } = query;
     const take = Math.min(limit, 20);
 
     const where: Prisma.RoomWhereInput = {
+      ...this.buildKeywordWhere(q),
       landlordId,
       ...(approvalStatus && { approvalStatus }),
       ...(status && { status }),
@@ -353,8 +354,33 @@ export class RoomService {
     };
   }
 
+  private buildKeywordWhere(q?: string): Prisma.RoomWhereInput {
+    const keyword = q?.trim();
+    if (!keyword) {
+      return {};
+    }
+
+    return {
+      OR: [
+        {
+          title: {
+            contains: keyword,
+            mode: 'insensitive' as const,
+          },
+        },
+        {
+          address: {
+            contains: keyword,
+            mode: 'insensitive' as const,
+          },
+        },
+      ],
+    };
+  }
+
   private buildSearchWhere(query: QueryRoomDto): Prisma.RoomWhereInput {
     const {
+      q,
       landlordId,
       type,
       city,
@@ -390,6 +416,7 @@ export class RoomService {
     }
 
     return {
+      ...this.buildKeywordWhere(q),
       ...(landlordId && { landlordId }),
       ...(type && { type }),
       ...(city && {
