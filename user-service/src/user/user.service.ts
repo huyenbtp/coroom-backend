@@ -6,6 +6,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
+import { QueryUserDto } from './dto/query-user.dto.js';
 
 @Injectable()
 export class UserService {
@@ -38,23 +39,55 @@ export class UserService {
     });
   }
 
-  async findAll() {
-    return this.prisma.user.findMany({
-      orderBy: {
-        createdAt: 'desc',
+  async findAll(query: QueryUserDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+    const q = query.q?.trim();
+
+    const where: any = {};
+
+    if (query.role) {
+      where.role = query.role;
+    }
+
+    if (q) {
+      where.OR = [
+        { fullName: { contains: q, mode: 'insensitive' } },
+        { email: { contains: q, mode: 'insensitive' } },
+        { phone: { contains: q } },
+      ];
+    }
+
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.user.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          phone: true,
+          role: true,
+          avatarUrl: true,
+          isVerified: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+
+    return {
+      data,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
       },
-      select: {
-        id: true,
-        email: true,
-        fullName: true,
-        phone: true,
-        role: true,
-        avatarUrl: true,
-        isVerified: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    });
+    };
   }
 
   async findById(id: string) {

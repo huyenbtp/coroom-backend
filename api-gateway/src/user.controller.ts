@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -32,9 +33,12 @@ export class UserController {
 
   @Roles('ADMIN')
   @Get()
-  findAll() {
+  findAll(
+    @Query() query: Record<string, string>,
+  ) {
     return this.httpClient.get(
       `${process.env.USER_SERVICE_URL}/users`,
+      { params: query },
     );
   }
 
