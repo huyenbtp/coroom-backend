@@ -11,6 +11,7 @@ export class UpdateUserDto {
 
   @IsOptional()
   @IsString()
+  @IsNotEmpty({ message: 'Full name must not be empty' })
   @MaxLength(100)
   fullName?: string;
 

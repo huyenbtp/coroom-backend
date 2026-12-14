@@ -46,7 +46,7 @@ export class UserGrpcController {
   async registerUser(data: {
     email: string;
     passwordHash: string;
-    fullName?: string;
+    fullName: string;
     phone?: string;
     role: 'SEEKER' | 'LANDLORD';
   }) {
@@ -54,7 +54,7 @@ export class UserGrpcController {
       return await this.userService.create({
         email: data.email,
         passwordHash: data.passwordHash,
-        fullName: data.fullName || undefined,
+        fullName: data.fullName,
         phone: data.phone || undefined,
         role: data.role,
       });

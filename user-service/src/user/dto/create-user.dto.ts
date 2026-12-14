@@ -8,8 +8,9 @@ export class CreateUserDto {
   passwordHash: string;
 
   @IsString()
+  @IsNotEmpty({ message: 'Full name must not be empty' })
   @MaxLength(100)
-  fullName?: string;
+  fullName: string;
 
   @IsOptional()
   @IsString()

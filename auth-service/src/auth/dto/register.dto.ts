@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsPhoneNumber,
   IsString,
+  MaxLength,
   MinLength,
 } from 'class-validator';
 
@@ -17,9 +18,10 @@ export class RegisterDto {
   @MinLength(6, { message: 'Password must be at least 6 characters long' })
   password: string;
 
-  @IsOptional()
   @IsString()
-  fullName?: string;
+  @IsNotEmpty({ message: 'Full name must not be empty' })
+  @MaxLength(100)
+  fullName: string;
 
   @IsOptional()
   @IsString()

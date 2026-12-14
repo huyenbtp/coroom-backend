@@ -22,7 +22,7 @@ model User {
   id              String      @id @default(uuid())
   email           String      @unique
   passwordHash    String
-  fullName        String?
+  fullName        String
   phone           String?
   role            UserRole
   avatarUrl       String?  

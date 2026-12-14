@@ -40,7 +40,9 @@ enum ModerationStatus {
 model Room {
   id              String             @id @default(uuid())
   publicId        String             @unique @default(dbgenerated("lpad(nextval('room_public_id_seq')::text, 6, '0')"))
-  landlordId      String
+  landlordId           String
+  posterNameSnapshot   String
+  posterAvatarSnapshot String?
   title           String
   type            RoomType
   description     String?

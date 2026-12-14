@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +11,7 @@ import {
   RoomApprovalStatus,
   RoomStatus,
 } from '../generated/prisma/client.js';
+import type { UserGrpcClient } from '../grpc/user.grpc.client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { QueryRoomDto, RoomSortBy } from './dto/query-room.dto.js';
 import { LandlordRoomStatus } from './dto/update-room-status.dto.js';
@@ -35,6 +37,24 @@ const createMockPrisma = () => ({
 
 type MockPrisma = ReturnType<typeof createMockPrisma>;
 
+const createMockUserGrpcClient = () => ({
+  getUserById: vi.fn(),
+});
+
+type MockUserGrpcClient = ReturnType<typeof createMockUserGrpcClient>;
+
+const sampleLandlordProfile = {
+  id: 'landlord-1',
+  email: 'landlord@example.com',
+  fullName: 'Nguyen Van A',
+  phone: '0901234567',
+  role: 'LANDLORD',
+  avatarUrl: 'https://cdn.example.com/avatar.jpg',
+  isVerified: true,
+  createdAt: '2026-01-01T00:00:00Z',
+  updatedAt: '2026-01-01T00:00:00Z',
+};
+
 const sampleAmenities = [
   { id: 'amenity-1', name: 'Wifi', icon: 'wifi' },
   { id: 'amenity-2', name: 'May lanh', icon: 'ac' },
@@ -44,6 +64,8 @@ const makeRoom = (overrides: Record<string, unknown> = {}) => ({
   id: 'room-1',
   publicId: '000001',
   landlordId: 'landlord-1',
+  posterNameSnapshot: 'Nguyen Van A',
+  posterAvatarSnapshot: 'https://cdn.example.com/avatar.jpg',
   title: 'Phong tro quan 1',
   type: 'BOARDING_HOUSE' as const,
   description: 'Rong rai',
@@ -73,11 +95,17 @@ const makeQuery = (overrides: Partial<QueryRoomDto> = {}): QueryRoomDto =>
 
 describe('RoomService', () => {
   let prisma: MockPrisma;
+  let userGrpcClient: MockUserGrpcClient;
   let service: RoomService;
 
   beforeEach(() => {
     prisma = createMockPrisma();
-    service = new RoomService(prisma as unknown as PrismaService);
+    userGrpcClient = createMockUserGrpcClient();
+    userGrpcClient.getUserById.mockResolvedValue(sampleLandlordProfile);
+    service = new RoomService(
+      prisma as unknown as PrismaService,
+      userGrpcClient as unknown as UserGrpcClient,
+    );
   });
 
   describe('create', () => {
@@ -90,27 +118,79 @@ describe('RoomService', () => {
       city: 'Ho Chi Minh',
     };
 
-    it('creates a room with default PENDING statuses and isRented = false', async () => {
+    it('creates a room with poster snapshot, default PENDING statuses, and isRented = false', async () => {
       prisma.room.create.mockResolvedValue(makeRoom());
 
       const result = await service.create('landlord-1', createDto);
 
       expect(prisma.amenity.count).not.toHaveBeenCalled();
+      expect(userGrpcClient.getUserById).toHaveBeenCalledWith('landlord-1');
       expect(prisma.room.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             ...createDto,
             landlordId: 'landlord-1',
+            posterNameSnapshot: 'Nguyen Van A',
+            posterAvatarSnapshot: 'https://cdn.example.com/avatar.jpg',
             approvalStatus: RoomApprovalStatus.PENDING,
             status: RoomStatus.PENDING,
             isRented: false,
           }),
         }),
       );
+      expect(result.posterNameSnapshot).toBe('Nguyen Van A');
+      expect(result.posterAvatarSnapshot).toBe(
+        'https://cdn.example.com/avatar.jpg',
+      );
       expect(result.approvalStatus).toBe(RoomApprovalStatus.PENDING);
       expect(result.status).toBe(RoomStatus.PENDING);
       expect(result.isRented).toBe(false);
       expect(result.amenities).toEqual([]);
+    });
+
+    it('stores posterAvatarSnapshot as null when landlord has no avatarUrl', async () => {
+      userGrpcClient.getUserById.mockResolvedValue({
+        ...sampleLandlordProfile,
+        avatarUrl: '',
+      });
+      prisma.room.create.mockResolvedValue(
+        makeRoom({ posterAvatarSnapshot: null }),
+      );
+
+      const result = await service.create('landlord-1', createDto);
+
+      expect(prisma.room.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            posterNameSnapshot: 'Nguyen Van A',
+            posterAvatarSnapshot: null,
+          }),
+        }),
+      );
+      expect(result.posterAvatarSnapshot).toBeNull();
+    });
+
+    it('throws NotFoundException when landlord is not found in User Service', async () => {
+      userGrpcClient.getUserById.mockRejectedValue({
+        code: 5,
+        details: 'User not found',
+      });
+
+      await expect(service.create('missing-landlord', createDto)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(prisma.room.create).not.toHaveBeenCalled();
+    });
+
+    it('throws ServiceUnavailableException when User Service fails', async () => {
+      userGrpcClient.getUserById.mockRejectedValue(
+        new Error('UNAVAILABLE: connection refused'),
+      );
+
+      await expect(service.create('landlord-1', createDto)).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+      expect(prisma.room.create).not.toHaveBeenCalled();
     });
 
     it('validates amenities, links them on create, and flattens amenities in response', async () => {
@@ -179,6 +259,7 @@ describe('RoomService', () => {
           },
         }),
       );
+      expect(userGrpcClient.getUserById).not.toHaveBeenCalled();
       expect(result.data).toEqual([activeRentedRoom]);
       expect(result.meta).toEqual({
         page: 1,

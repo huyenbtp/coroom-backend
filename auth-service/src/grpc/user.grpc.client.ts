@@ -11,7 +11,7 @@ import { firstValueFrom, Observable } from 'rxjs';
 interface RegisterUserRequest {
   email: string;
   passwordHash: string;
-  fullName?: string;
+  fullName: string;
   phone?: string;
   role: string;
 }

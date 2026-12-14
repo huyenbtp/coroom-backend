@@ -3,9 +3,11 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 
 import { PrismaService } from '../prisma/prisma.service.js';
+import { UserGrpcClient } from '../grpc/user.grpc.client.js';
 import { CreateRoomDto } from './dto/create-room.dto.js';
 import { UpdateRoomDto } from './dto/update-room.dto.js';
 import { UpdateRoomStatusDto } from './dto/update-room-status.dto.js';
@@ -44,7 +46,10 @@ type RoomWithAmenities = Prisma.RoomGetPayload<{
 
 @Injectable()
 export class RoomService {
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly userGrpcClient: UserGrpcClient,
+  ) {}
 
   async create(landlordId: string, dto: CreateRoomDto) {
     const { amenityIds, ...roomData } = dto;
@@ -53,10 +58,14 @@ export class RoomService {
       await this.ensureAmenitiesExist(amenityIds);
     }
 
+    const posterSnapshot = await this.fetchPosterSnapshot(landlordId);
+
     const room = await this.prisma.room.create({
       data: {
         ...roomData,
         landlordId,
+        posterNameSnapshot: posterSnapshot.posterNameSnapshot,
+        posterAvatarSnapshot: posterSnapshot.posterAvatarSnapshot,
         approvalStatus: RoomApprovalStatus.PENDING,
         status: RoomStatus.PENDING,
         isRented: false,
@@ -313,6 +322,37 @@ export class RoomService {
     });
 
     return { message: 'Room deleted successfully' };
+  }
+
+  // Lấy snapshot tên và avatar của người đăng từ User Service qua gRPC
+  private async fetchPosterSnapshot(landlordId: string) {
+    try {
+      const user = await this.userGrpcClient.getUserById(landlordId);
+      const posterNameSnapshot = user.fullName?.trim();
+
+      if (!posterNameSnapshot) {
+        throw new BadRequestException(
+          'Landlord full name is required to post a room',
+        );
+      }
+
+      return {
+        posterNameSnapshot,
+        posterAvatarSnapshot: user.avatarUrl?.trim() || null,
+      };
+    } catch (error: any) {
+      if (error instanceof BadRequestException) {
+        throw error;
+      }
+
+      if (error?.code === 5 || error?.details?.includes('User not found')) {
+        throw new NotFoundException('Landlord not found');
+      }
+
+      throw new ServiceUnavailableException(
+        'Unable to fetch landlord profile from User Service',
+      );
+    }
   }
 
   private async ensureOwner(id: string, landlordId: string) {
