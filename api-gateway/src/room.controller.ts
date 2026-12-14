@@ -70,16 +70,16 @@ export class RoomController {
     );
   }
 
-  // Xem chi tiết phòng của tôi - chỉ chủ phòng
-  @Get('mine/:id')
+  // Xem chi tiết phòng của tôi theo publicId - chỉ chủ phòng
+  @Get('mine/:publicId')
   @UseGuards(JwtGuard, RolesGuard)
   @Roles('LANDLORD')
   findOneOfMine(
-    @Param('id') id: string,
+    @Param('publicId') publicId: string,
     @Req() req: Request & { user: any },
   ) {
     return this.httpClient.get(
-      `${process.env.ROOM_SERVICE_URL}/rooms/mine/${id}`,
+      `${process.env.ROOM_SERVICE_URL}/rooms/mine/${publicId}`,
       {
         headers: {
           'x-user-id': req.user.sub,
@@ -107,16 +107,16 @@ export class RoomController {
     );
   }
 
-  // Xem chi tiết bất kỳ phòng nào trên hệ thống - chỉ ADMIN
-  @Get('admin/:id')
+  // Xem chi tiết bất kỳ phòng nào trên hệ thống theo publicId - chỉ ADMIN
+  @Get('admin/:publicId')
   @UseGuards(JwtGuard, RolesGuard)
   @Roles('ADMIN')
   findOneForAdmin(
-    @Param('id') id: string,
+    @Param('publicId') publicId: string,
     @Req() req: Request & { user: any },
   ) {
     return this.httpClient.get(
-      `${process.env.ROOM_SERVICE_URL}/rooms/admin/${id}`,
+      `${process.env.ROOM_SERVICE_URL}/rooms/admin/${publicId}`,
       {
         headers: {
           'x-user-id': req.user.sub,
@@ -125,11 +125,11 @@ export class RoomController {
     );
   }
 
-  // Xem chi tiết phòng công khai (chỉ phòng ACTIVE đã được APPROVED)
-  @Get(':id')
-  findPublicOne(@Param('id') id: string) {
+  // Xem chi tiết phòng công khai theo publicId (chỉ phòng ACTIVE đã được APPROVED)
+  @Get(':publicId')
+  findPublicOne(@Param('publicId') publicId: string) {
     return this.httpClient.get(
-      `${process.env.ROOM_SERVICE_URL}/rooms/${id}`,
+      `${process.env.ROOM_SERVICE_URL}/rooms/${publicId}`,
     );
   }
 

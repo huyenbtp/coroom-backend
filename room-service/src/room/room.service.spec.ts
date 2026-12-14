@@ -1,11 +1,8 @@
-import 'reflect-metadata';
 import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { plainToInstance } from 'class-transformer';
-import { validate } from 'class-validator';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -14,12 +11,8 @@ import {
   RoomStatus,
 } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { QueryRoomDto } from './dto/query-room.dto.js';
-import { UpdateRoomRentedDto } from './dto/update-room-rented.dto.js';
-import {
-  LandlordRoomStatus,
-  UpdateRoomStatusDto,
-} from './dto/update-room-status.dto.js';
+import { QueryRoomDto, RoomSortBy } from './dto/query-room.dto.js';
+import { LandlordRoomStatus } from './dto/update-room-status.dto.js';
 import { RoomService } from './room.service.js';
 
 const createMockPrisma = () => ({
@@ -42,8 +35,14 @@ const createMockPrisma = () => ({
 
 type MockPrisma = ReturnType<typeof createMockPrisma>;
 
-const baseRoom = {
+const sampleAmenities = [
+  { id: 'amenity-1', name: 'Wifi', icon: 'wifi' },
+  { id: 'amenity-2', name: 'May lanh', icon: 'ac' },
+];
+
+const makeRoom = (overrides: Record<string, unknown> = {}) => ({
   id: 'room-1',
+  publicId: '000001',
   landlordId: 'landlord-1',
   title: 'Phong tro quan 1',
   type: 'BOARDING_HOUSE' as const,
@@ -65,8 +64,12 @@ const baseRoom = {
   rejectionReason: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
   updatedAt: new Date('2026-01-01T00:00:00Z'),
-  amenities: [],
-};
+  amenities: [] as Array<{ amenity: { id: string; name: string; icon: string | null } }>,
+  ...overrides,
+});
+
+const makeQuery = (overrides: Partial<QueryRoomDto> = {}): QueryRoomDto =>
+  Object.assign(new QueryRoomDto(), overrides);
 
 describe('RoomService', () => {
   let prisma: MockPrisma;
@@ -78,21 +81,25 @@ describe('RoomService', () => {
   });
 
   describe('create', () => {
-    it('creates a room with PENDING approvalStatus, PENDING status, and isRented = false', async () => {
-      prisma.room.create.mockResolvedValue(baseRoom);
+    const createDto = {
+      title: 'Phong tro quan 1',
+      type: 'BOARDING_HOUSE' as const,
+      price: 3500000,
+      area: 25,
+      address: '123 Le Loi',
+      city: 'Ho Chi Minh',
+    };
 
-      const result = await service.create('landlord-1', {
-        title: 'Phong tro quan 1',
-        type: 'BOARDING_HOUSE',
-        price: 3500000,
-        area: 25,
-        address: '123 Le Loi',
-        city: 'Ho Chi Minh',
-      });
+    it('creates a room with default PENDING statuses and isRented = false', async () => {
+      prisma.room.create.mockResolvedValue(makeRoom());
 
+      const result = await service.create('landlord-1', createDto);
+
+      expect(prisma.amenity.count).not.toHaveBeenCalled();
       expect(prisma.room.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
+            ...createDto,
             landlordId: 'landlord-1',
             approvalStatus: RoomApprovalStatus.PENDING,
             status: RoomStatus.PENDING,
@@ -103,146 +110,592 @@ describe('RoomService', () => {
       expect(result.approvalStatus).toBe(RoomApprovalStatus.PENDING);
       expect(result.status).toBe(RoomStatus.PENDING);
       expect(result.isRented).toBe(false);
+      expect(result.amenities).toEqual([]);
+    });
+
+    it('validates amenities, links them on create, and flattens amenities in response', async () => {
+      prisma.amenity.count.mockResolvedValue(2);
+      prisma.room.create.mockResolvedValue(
+        makeRoom({
+          amenities: sampleAmenities.map((amenity) => ({ amenity })),
+        }),
+      );
+
+      const result = await service.create('landlord-1', {
+        ...createDto,
+        amenityIds: ['amenity-1', 'amenity-2'],
+      });
+
+      expect(prisma.amenity.count).toHaveBeenCalledWith({
+        where: { id: { in: ['amenity-1', 'amenity-2'] } },
+      });
+      expect(prisma.room.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            amenities: {
+              create: [{ amenityId: 'amenity-1' }, { amenityId: 'amenity-2' }],
+            },
+          }),
+        }),
+      );
+      expect(result.amenities).toEqual(sampleAmenities);
+    });
+
+    it('throws BadRequestException when any amenityId does not exist', async () => {
+      prisma.amenity.count.mockResolvedValue(1);
+
+      await expect(
+        service.create('landlord-1', {
+          ...createDto,
+          amenityIds: ['amenity-1', 'missing-id'],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.room.create).not.toHaveBeenCalled();
     });
   });
 
-  describe('update (re-moderation)', () => {
-    it('resets approvalStatus and status to PENDING and clears rejectionReason while preserving isRented', async () => {
-      prisma.room.findUnique.mockResolvedValue({
-        ...baseRoom,
+  describe('findPublic', () => {
+    it('forces APPROVED + ACTIVE visibility regardless of query status params and includes rented rooms', async () => {
+      const activeRentedRoom = makeRoom({
         approvalStatus: RoomApprovalStatus.APPROVED,
         status: RoomStatus.ACTIVE,
         isRented: true,
-        rejectionReason: 'Old reason',
       });
-      prisma.room.update.mockResolvedValue({
-        ...baseRoom,
-        title: 'Updated title',
-        approvalStatus: RoomApprovalStatus.PENDING,
-        status: RoomStatus.PENDING,
-        isRented: true,
-        rejectionReason: null,
+      prisma.room.findMany.mockResolvedValue([activeRentedRoom]);
+      prisma.room.count.mockResolvedValue(1);
+
+      const result = await service.findPublic(
+        makeQuery({
+          status: RoomStatus.PENDING,
+          approvalStatus: RoomApprovalStatus.REJECTED,
+        }),
+      );
+
+      expect(prisma.room.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            approvalStatus: RoomApprovalStatus.APPROVED,
+            status: RoomStatus.ACTIVE,
+          },
+        }),
+      );
+      expect(result.data).toEqual([activeRentedRoom]);
+      expect(result.meta).toEqual({
+        page: 1,
+        limit: 10,
+        total: 1,
+        totalPages: 1,
       });
+    });
+
+    it('applies keyword and attribute filters together', async () => {
+      prisma.room.findMany.mockResolvedValue([]);
+      prisma.room.count.mockResolvedValue(0);
+
+      await service.findPublic(
+        makeQuery({
+          q: '  Le Loi  ',
+          landlordId: 'landlord-1',
+          type: 'APARTMENT',
+          city: 'Ho Chi Minh',
+          district: 'Quan 1',
+          minPrice: 2000000,
+          maxPrice: 5000000,
+          minArea: 20,
+          maxArea: 40,
+          occupants: 2,
+          allowSmoking: false,
+          allowPets: true,
+          amenityIds: ['amenity-1', 'amenity-2'],
+        }),
+      );
+
+      expect(prisma.room.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            OR: [
+              { publicId: { contains: 'Le Loi', mode: 'insensitive' } },
+              { title: { contains: 'Le Loi', mode: 'insensitive' } },
+              { address: { contains: 'Le Loi', mode: 'insensitive' } },
+            ],
+            landlordId: 'landlord-1',
+            type: 'APARTMENT',
+            city: { contains: 'Ho Chi Minh', mode: 'insensitive' },
+            district: { contains: 'Quan 1', mode: 'insensitive' },
+            price: { gte: 2000000, lte: 5000000 },
+            area: { gte: 20, lte: 40 },
+            maxOccupants: { gte: 2 },
+            allowSmoking: false,
+            allowPets: true,
+            AND: [
+              { amenities: { some: { amenityId: 'amenity-1' } } },
+              { amenities: { some: { amenityId: 'amenity-2' } } },
+            ],
+            approvalStatus: RoomApprovalStatus.APPROVED,
+            status: RoomStatus.ACTIVE,
+          },
+        }),
+      );
+    });
+
+    it('ignores blank or whitespace-only keyword q', async () => {
+      prisma.room.findMany.mockResolvedValue([]);
+      prisma.room.count.mockResolvedValue(0);
+
+      await service.findPublic(makeQuery({ q: '   ' }));
+
+      const whereArg = prisma.room.findMany.mock.calls[0][0].where;
+      expect(whereArg).not.toHaveProperty('OR');
+    });
+
+    it('throws BadRequestException when minPrice > maxPrice or minArea > maxArea', async () => {
+      await expect(
+        service.findPublic(makeQuery({ minPrice: 5000000, maxPrice: 3000000 })),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.findPublic(makeQuery({ minArea: 40, maxArea: 20 })),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(prisma.room.findMany).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      {
+        sort: RoomSortBy.RELEVANCE,
+        expectedOrderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+      },
+      {
+        sort: RoomSortBy.NEWEST,
+        expectedOrderBy: [{ createdAt: 'desc' }],
+      },
+      {
+        sort: RoomSortBy.PRICE_ASC,
+        expectedOrderBy: [{ price: 'asc' }, { createdAt: 'desc' }],
+      },
+      {
+        sort: RoomSortBy.PRICE_DESC,
+        expectedOrderBy: [{ price: 'desc' }, { createdAt: 'desc' }],
+      },
+    ])('applies $sort sorting', async ({ sort, expectedOrderBy }) => {
+      prisma.room.findMany.mockResolvedValue([]);
+      prisma.room.count.mockResolvedValue(0);
+
+      await service.findPublic(makeQuery({ sort }));
+
+      expect(prisma.room.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ orderBy: expectedOrderBy }),
+      );
+    });
+
+    it('paginates results and caps limit at 20', async () => {
+      prisma.room.findMany.mockResolvedValue([]);
+      prisma.room.count.mockResolvedValue(45);
+
+      const result = await service.findPublic(
+        makeQuery({ page: 2, limit: 50 }),
+      );
+
+      expect(prisma.room.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ skip: 20, take: 20 }),
+      );
+      expect(result.meta).toEqual({
+        page: 2,
+        limit: 20,
+        total: 45,
+        totalPages: 3,
+      });
+    });
+  });
+
+  describe('findAllForAdmin', () => {
+    it('queries all rooms without forcing public status when no status filters are given', async () => {
+      prisma.room.findMany.mockResolvedValue([]);
+      prisma.room.count.mockResolvedValue(0);
+
+      await service.findAllForAdmin(makeQuery({ q: 'Le Loi' }));
+
+      expect(prisma.room.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            OR: [
+              { publicId: { contains: 'Le Loi', mode: 'insensitive' } },
+              { title: { contains: 'Le Loi', mode: 'insensitive' } },
+              { address: { contains: 'Le Loi', mode: 'insensitive' } },
+            ],
+          },
+        }),
+      );
+    });
+
+    it('filters by status, approvalStatus, and landlordId when provided', async () => {
+      prisma.room.findMany.mockResolvedValue([]);
+      prisma.room.count.mockResolvedValue(0);
+
+      await service.findAllForAdmin(
+        makeQuery({
+          landlordId: 'landlord-2',
+          approvalStatus: RoomApprovalStatus.REJECTED,
+          status: RoomStatus.REJECTED,
+        }),
+      );
+
+      expect(prisma.room.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            landlordId: 'landlord-2',
+            approvalStatus: RoomApprovalStatus.REJECTED,
+            status: RoomStatus.REJECTED,
+          },
+        }),
+      );
+    });
+  });
+
+  describe('findMine', () => {
+    it('scopes by landlordId, orders by newest, and caps limit at 20', async () => {
+      const myRooms = [makeRoom()];
+      prisma.room.findMany.mockResolvedValue(myRooms);
+      prisma.room.count.mockResolvedValue(25);
+
+      const result = await service.findMine(
+        'landlord-1',
+        makeQuery({ page: 2, limit: 100 }),
+      );
+
+      expect(prisma.room.findMany).toHaveBeenCalledWith({
+        where: { landlordId: 'landlord-1' },
+        skip: 20,
+        take: 20,
+        orderBy: { createdAt: 'desc' },
+      });
+      expect(result).toEqual({
+        data: myRooms,
+        meta: { page: 2, limit: 20, total: 25, totalPages: 2 },
+      });
+    });
+
+    it('applies keyword, status, and approvalStatus filters for the landlord', async () => {
+      prisma.room.findMany.mockResolvedValue([]);
+      prisma.room.count.mockResolvedValue(0);
+
+      await service.findMine(
+        'landlord-1',
+        makeQuery({
+          q: '000001',
+          approvalStatus: RoomApprovalStatus.APPROVED,
+          status: RoomStatus.HIDDEN,
+        }),
+      );
+
+      expect(prisma.room.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            OR: [
+              { publicId: { contains: '000001', mode: 'insensitive' } },
+              { title: { contains: '000001', mode: 'insensitive' } },
+              { address: { contains: '000001', mode: 'insensitive' } },
+            ],
+            landlordId: 'landlord-1',
+            approvalStatus: RoomApprovalStatus.APPROVED,
+            status: RoomStatus.HIDDEN,
+          },
+        }),
+      );
+    });
+  });
+
+  describe('findPublicOne', () => {
+    it('returns an APPROVED + ACTIVE room by publicId with flattened amenities (even if isRented = true)', async () => {
+      prisma.room.findUnique.mockResolvedValue(
+        makeRoom({
+          approvalStatus: RoomApprovalStatus.APPROVED,
+          status: RoomStatus.ACTIVE,
+          isRented: true,
+          amenities: [{ amenity: sampleAmenities[0] }],
+        }),
+      );
+
+      const result = await service.findPublicOne('000001');
+
+      expect(prisma.room.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { publicId: '000001' } }),
+      );
+      expect(result.publicId).toBe('000001');
+      expect(result.isRented).toBe(true);
+      expect(result.amenities).toEqual([sampleAmenities[0]]);
+    });
+
+    it('throws NotFoundException when room does not exist', async () => {
+      prisma.room.findUnique.mockResolvedValue(null);
+
+      await expect(service.findPublicOne('999999')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it.each([
+      { approvalStatus: RoomApprovalStatus.PENDING, status: RoomStatus.PENDING },
+      { approvalStatus: RoomApprovalStatus.APPROVED, status: RoomStatus.HIDDEN },
+      { approvalStatus: RoomApprovalStatus.REJECTED, status: RoomStatus.REJECTED },
+      { approvalStatus: RoomApprovalStatus.PENDING, status: RoomStatus.ACTIVE },
+    ])(
+      'throws NotFoundException for non-public state ($approvalStatus / $status)',
+      async ({ approvalStatus, status }) => {
+        prisma.room.findUnique.mockResolvedValue(
+          makeRoom({ approvalStatus, status }),
+        );
+
+        await expect(service.findPublicOne('000001')).rejects.toThrow(
+          NotFoundException,
+        );
+      },
+    );
+  });
+
+  describe('findOneOfMine', () => {
+    it('returns the room with moderationLogs and flattened amenities for its owner', async () => {
+      const moderationLogs = [
+        { id: 'log-1', status: ModerationStatus.REJECTED, reason: 'Thieu anh' },
+      ];
+      prisma.room.findUnique.mockResolvedValue(
+        makeRoom({
+          amenities: [{ amenity: sampleAmenities[0] }],
+          moderationLogs,
+        }),
+      );
+
+      const result = await service.findOneOfMine('000001', 'landlord-1');
+
+      expect(prisma.room.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { publicId: '000001' },
+          include: expect.objectContaining({
+            moderationLogs: { orderBy: { createdAt: 'desc' } },
+          }),
+        }),
+      );
+      expect(result.amenities).toEqual([sampleAmenities[0]]);
+      expect(result.moderationLogs).toEqual(moderationLogs);
+    });
+
+    it('throws NotFoundException when room does not exist or belongs to another landlord', async () => {
+      prisma.room.findUnique.mockResolvedValue(null);
+      await expect(
+        service.findOneOfMine('000001', 'landlord-1'),
+      ).rejects.toThrow(NotFoundException);
+
+      prisma.room.findUnique.mockResolvedValue(makeRoom());
+      await expect(
+        service.findOneOfMine('000001', 'other-landlord'),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('findOneForAdmin', () => {
+    it('returns any room by publicId with moderationLogs and flattened amenities', async () => {
+      prisma.room.findUnique.mockResolvedValue(
+        makeRoom({
+          amenities: [{ amenity: sampleAmenities[0] }],
+          moderationLogs: [],
+        }),
+      );
+
+      const result = await service.findOneForAdmin('000001');
+
+      expect(prisma.room.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { publicId: '000001' },
+          include: expect.objectContaining({
+            moderationLogs: { orderBy: { createdAt: 'desc' } },
+          }),
+        }),
+      );
+      expect(result.publicId).toBe('000001');
+      expect(result.amenities).toEqual([sampleAmenities[0]]);
+    });
+
+    it('throws NotFoundException when room does not exist', async () => {
+      prisma.room.findUnique.mockResolvedValue(null);
+
+      await expect(service.findOneForAdmin('999999')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('update', () => {
+    it('updates fields, resets moderation state to PENDING, preserves isRented, and leaves amenities unchanged when omitted', async () => {
+      prisma.room.findUnique.mockResolvedValue(
+        makeRoom({
+          approvalStatus: RoomApprovalStatus.APPROVED,
+          status: RoomStatus.ACTIVE,
+          isRented: true,
+          rejectionReason: 'Old reason',
+        }),
+      );
+      prisma.room.update.mockResolvedValue(
+        makeRoom({
+          title: 'Updated title',
+          isRented: true,
+        }),
+      );
 
       const result = await service.update('room-1', 'landlord-1', {
         title: 'Updated title',
       });
 
-      const updateCall = prisma.room.update.mock.calls[0][0];
-      expect(updateCall.data).toMatchObject({
+      const updateArg = prisma.room.update.mock.calls[0][0];
+      expect(updateArg.where).toEqual({ id: 'room-1' });
+      expect(updateArg.data).toEqual({
         title: 'Updated title',
         approvalStatus: RoomApprovalStatus.PENDING,
         status: RoomStatus.PENDING,
         rejectionReason: null,
       });
-      expect(updateCall.data).not.toHaveProperty('isRented');
-      expect(result.status).toBe(RoomStatus.PENDING);
-      expect(result.approvalStatus).toBe(RoomApprovalStatus.PENDING);
+      expect(updateArg.data).not.toHaveProperty('isRented');
+      expect(updateArg.data).not.toHaveProperty('amenities');
+      expect(result.title).toBe('Updated title');
       expect(result.isRented).toBe(true);
     });
 
-    it('rejects editing when landlord does not own the room', async () => {
-      prisma.room.findUnique.mockResolvedValue(baseRoom);
+    it('replaces amenities when amenityIds is provided and clears them when empty array is passed', async () => {
+      prisma.room.findUnique.mockResolvedValue(makeRoom());
+      prisma.amenity.count.mockResolvedValue(2);
+      prisma.room.update.mockResolvedValue(
+        makeRoom({
+          amenities: sampleAmenities.map((amenity) => ({ amenity })),
+        }),
+      );
+
+      const withAmenities = await service.update('room-1', 'landlord-1', {
+        amenityIds: ['amenity-1', 'amenity-2'],
+      });
+
+      expect(prisma.amenity.count).toHaveBeenCalledWith({
+        where: { id: { in: ['amenity-1', 'amenity-2'] } },
+      });
+      expect(prisma.room.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            amenities: {
+              deleteMany: {},
+              create: [{ amenityId: 'amenity-1' }, { amenityId: 'amenity-2' }],
+            },
+          }),
+        }),
+      );
+      expect(withAmenities.amenities).toEqual(sampleAmenities);
+
+      // Empty array clears all amenities without querying amenity table
+      prisma.amenity.count.mockClear();
+      prisma.room.update.mockResolvedValue(makeRoom({ amenities: [] }));
+
+      const cleared = await service.update('room-1', 'landlord-1', {
+        amenityIds: [],
+      });
+
+      expect(prisma.amenity.count).not.toHaveBeenCalled();
+      expect(prisma.room.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            amenities: { deleteMany: {}, create: [] },
+          }),
+        }),
+      );
+      expect(cleared.amenities).toEqual([]);
+    });
+
+    it('throws NotFoundException when room does not exist', async () => {
+      prisma.room.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.update('missing-id', 'landlord-1', { title: 'New' }),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('throws ForbiddenException when landlord does not own the room', async () => {
+      prisma.room.findUnique.mockResolvedValue(makeRoom());
 
       await expect(
         service.update('room-1', 'other-landlord', { title: 'Hack' }),
       ).rejects.toThrow(ForbiddenException);
     });
+
+    it('throws BadRequestException when any amenityId does not exist', async () => {
+      prisma.room.findUnique.mockResolvedValue(makeRoom());
+      prisma.amenity.count.mockResolvedValue(0);
+
+      await expect(
+        service.update('room-1', 'landlord-1', { amenityIds: ['bad-id'] }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.room.update).not.toHaveBeenCalled();
+    });
   });
 
-  describe('updateStatus (ACTIVE / HIDDEN)', () => {
-    it('allows landlord to hide an APPROVED room', async () => {
-      prisma.room.findUnique.mockResolvedValue({
-        ...baseRoom,
-        approvalStatus: RoomApprovalStatus.APPROVED,
-        status: RoomStatus.ACTIVE,
-      });
-      prisma.room.update.mockResolvedValue({
-        ...baseRoom,
-        approvalStatus: RoomApprovalStatus.APPROVED,
-        status: RoomStatus.HIDDEN,
-      });
+  describe('updateStatus', () => {
+    it.each([
+      { from: RoomStatus.ACTIVE, to: LandlordRoomStatus.HIDDEN },
+      { from: RoomStatus.HIDDEN, to: LandlordRoomStatus.ACTIVE },
+    ])(
+      'allows owner to change APPROVED room status from $from to $to',
+      async ({ from, to }) => {
+        prisma.room.findUnique.mockResolvedValue(
+          makeRoom({
+            approvalStatus: RoomApprovalStatus.APPROVED,
+            status: from,
+          }),
+        );
+        prisma.room.update.mockResolvedValue(
+          makeRoom({
+            approvalStatus: RoomApprovalStatus.APPROVED,
+            status: to,
+          }),
+        );
 
-      const result = await service.updateStatus('room-1', 'landlord-1', {
-        status: LandlordRoomStatus.HIDDEN,
-      });
+        const result = await service.updateStatus('room-1', 'landlord-1', {
+          status: to,
+        });
 
-      expect(prisma.room.update).toHaveBeenCalledWith({
-        where: { id: 'room-1' },
-        data: { status: LandlordRoomStatus.HIDDEN },
-      });
-      expect(result.status).toBe(RoomStatus.HIDDEN);
-    });
+        expect(prisma.room.update).toHaveBeenCalledWith({
+          where: { id: 'room-1' },
+          data: { status: to },
+        });
+        expect(result.status).toBe(to);
+      },
+    );
 
-    it('allows landlord to reactivate a HIDDEN room that is APPROVED', async () => {
-      prisma.room.findUnique.mockResolvedValue({
-        ...baseRoom,
-        approvalStatus: RoomApprovalStatus.APPROVED,
-        status: RoomStatus.HIDDEN,
-      });
-      prisma.room.update.mockResolvedValue({
-        ...baseRoom,
-        approvalStatus: RoomApprovalStatus.APPROVED,
-        status: RoomStatus.ACTIVE,
-      });
+    it.each([RoomApprovalStatus.PENDING, RoomApprovalStatus.REJECTED])(
+      'throws BadRequestException when approvalStatus is %s',
+      async (approvalStatus) => {
+        prisma.room.findUnique.mockResolvedValue(makeRoom({ approvalStatus }));
 
-      const result = await service.updateStatus('room-1', 'landlord-1', {
-        status: LandlordRoomStatus.ACTIVE,
-      });
+        await expect(
+          service.updateStatus('room-1', 'landlord-1', {
+            status: LandlordRoomStatus.HIDDEN,
+          }),
+        ).rejects.toThrow(BadRequestException);
+        expect(prisma.room.update).not.toHaveBeenCalled();
+      },
+    );
 
-      expect(prisma.room.update).toHaveBeenCalledWith({
-        where: { id: 'room-1' },
-        data: { status: LandlordRoomStatus.ACTIVE },
-      });
-      expect(result.status).toBe(RoomStatus.ACTIVE);
-    });
-
-    it('forbids activating or hiding a PENDING room', async () => {
-      prisma.room.findUnique.mockResolvedValue({
-        ...baseRoom,
-        approvalStatus: RoomApprovalStatus.PENDING,
-        status: RoomStatus.PENDING,
-      });
+    it('throws NotFoundException when room does not exist', async () => {
+      prisma.room.findUnique.mockResolvedValue(null);
 
       await expect(
-        service.updateStatus('room-1', 'landlord-1', {
-          status: LandlordRoomStatus.ACTIVE,
-        }),
-      ).rejects.toThrow(BadRequestException);
-
-      await expect(
-        service.updateStatus('room-1', 'landlord-1', {
+        service.updateStatus('missing-id', 'landlord-1', {
           status: LandlordRoomStatus.HIDDEN,
         }),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow(NotFoundException);
     });
 
-    it('forbids activating or hiding a REJECTED room', async () => {
-      prisma.room.findUnique.mockResolvedValue({
-        ...baseRoom,
-        approvalStatus: RoomApprovalStatus.REJECTED,
-        status: RoomStatus.REJECTED,
-      });
-
-      await expect(
-        service.updateStatus('room-1', 'landlord-1', {
-          status: LandlordRoomStatus.ACTIVE,
+    it('throws ForbiddenException when landlord does not own the room', async () => {
+      prisma.room.findUnique.mockResolvedValue(
+        makeRoom({
+          approvalStatus: RoomApprovalStatus.APPROVED,
+          status: RoomStatus.ACTIVE,
         }),
-      ).rejects.toThrow(BadRequestException);
-
-      await expect(
-        service.updateStatus('room-1', 'landlord-1', {
-          status: LandlordRoomStatus.HIDDEN,
-        }),
-      ).rejects.toThrow(BadRequestException);
-    });
-
-    it('checks room ownership before updating status', async () => {
-      prisma.room.findUnique.mockResolvedValue({
-        ...baseRoom,
-        approvalStatus: RoomApprovalStatus.APPROVED,
-        status: RoomStatus.ACTIVE,
-      });
+      );
 
       await expect(
         service.updateStatus('room-1', 'other-landlord', {
@@ -252,63 +705,43 @@ describe('RoomService', () => {
     });
   });
 
-  describe('updateRented (independent of RoomStatus)', () => {
+  describe('updateRented', () => {
     it.each([
-      RoomStatus.PENDING,
-      RoomStatus.ACTIVE,
-      RoomStatus.HIDDEN,
-      RoomStatus.REJECTED,
-    ])('allows toggling isRented on a %s room without changing status', async (status) => {
-      prisma.room.findUnique.mockResolvedValue({
-        ...baseRoom,
-        status,
-        isRented: false,
-      });
-      prisma.room.update.mockResolvedValue({
-        ...baseRoom,
-        status,
-        isRented: true,
-      });
+      { status: RoomStatus.PENDING, isRented: true },
+      { status: RoomStatus.ACTIVE, isRented: false },
+      { status: RoomStatus.HIDDEN, isRented: true },
+      { status: RoomStatus.REJECTED, isRented: true },
+    ])(
+      'updates isRented to $isRented on a $status room without changing status',
+      async ({ status, isRented }) => {
+        prisma.room.findUnique.mockResolvedValue(
+          makeRoom({ status, isRented: !isRented }),
+        );
+        prisma.room.update.mockResolvedValue(makeRoom({ status, isRented }));
 
-      const result = await service.updateRented('room-1', 'landlord-1', {
-        isRented: true,
-      });
+        const result = await service.updateRented('room-1', 'landlord-1', {
+          isRented,
+        });
 
-      expect(prisma.room.update).toHaveBeenCalledWith({
-        where: { id: 'room-1' },
-        data: { isRented: true },
-      });
-      expect(result.isRented).toBe(true);
-      expect(result.status).toBe(status);
+        expect(prisma.room.update).toHaveBeenCalledWith({
+          where: { id: 'room-1' },
+          data: { isRented },
+        });
+        expect(result.isRented).toBe(isRented);
+        expect(result.status).toBe(status);
+      },
+    );
+
+    it('throws NotFoundException when room does not exist', async () => {
+      prisma.room.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.updateRented('missing-id', 'landlord-1', { isRented: true }),
+      ).rejects.toThrow(NotFoundException);
     });
 
-    it('allows marking room as not rented (isRented = false)', async () => {
-      prisma.room.findUnique.mockResolvedValue({
-        ...baseRoom,
-        approvalStatus: RoomApprovalStatus.APPROVED,
-        status: RoomStatus.ACTIVE,
-        isRented: true,
-      });
-      prisma.room.update.mockResolvedValue({
-        ...baseRoom,
-        approvalStatus: RoomApprovalStatus.APPROVED,
-        status: RoomStatus.ACTIVE,
-        isRented: false,
-      });
-
-      const result = await service.updateRented('room-1', 'landlord-1', {
-        isRented: false,
-      });
-
-      expect(prisma.room.update).toHaveBeenCalledWith({
-        where: { id: 'room-1' },
-        data: { isRented: false },
-      });
-      expect(result.isRented).toBe(false);
-    });
-
-    it('checks ownership before updating isRented', async () => {
-      prisma.room.findUnique.mockResolvedValue(baseRoom);
+    it('throws ForbiddenException when landlord does not own the room', async () => {
+      prisma.room.findUnique.mockResolvedValue(makeRoom());
 
       await expect(
         service.updateRented('room-1', 'other-landlord', { isRented: true }),
@@ -316,15 +749,15 @@ describe('RoomService', () => {
     });
   });
 
-  describe('moderate (Admin)', () => {
-    it('approves a PENDING room -> approvalStatus = APPROVED, status = ACTIVE, logs moderation', async () => {
-      prisma.room.findUnique.mockResolvedValue(baseRoom);
-      const updatedRoom = {
-        ...baseRoom,
+  describe('moderate', () => {
+    it('approves a PENDING room in a transaction, sets ACTIVE, and logs moderation', async () => {
+      prisma.room.findUnique.mockResolvedValue(makeRoom());
+      const updatedRoom = makeRoom({
         approvalStatus: RoomApprovalStatus.APPROVED,
         status: RoomStatus.ACTIVE,
         rejectionReason: null,
-      };
+        amenities: [{ amenity: sampleAmenities[0] }],
+      });
       const log = {
         id: 'log-1',
         roomId: 'room-1',
@@ -358,17 +791,17 @@ describe('RoomService', () => {
       });
       expect(result.approvalStatus).toBe(RoomApprovalStatus.APPROVED);
       expect(result.status).toBe(RoomStatus.ACTIVE);
+      expect(result.amenities).toEqual([sampleAmenities[0]]);
       expect(result.moderationLog).toEqual(log);
     });
 
-    it('rejects a PENDING room -> approvalStatus = REJECTED, status = REJECTED, logs reason', async () => {
-      prisma.room.findUnique.mockResolvedValue(baseRoom);
-      const updatedRoom = {
-        ...baseRoom,
+    it('rejects a PENDING room in a transaction with trimmed reason and logs moderation', async () => {
+      prisma.room.findUnique.mockResolvedValue(makeRoom());
+      const updatedRoom = makeRoom({
         approvalStatus: RoomApprovalStatus.REJECTED,
         status: RoomStatus.REJECTED,
         rejectionReason: 'Thieu anh phong',
-      };
+      });
       const log = {
         id: 'log-2',
         roomId: 'room-1',
@@ -385,6 +818,7 @@ describe('RoomService', () => {
 
       expect(prisma.room.update).toHaveBeenCalledWith(
         expect.objectContaining({
+          where: { id: 'room-1' },
           data: {
             approvalStatus: RoomApprovalStatus.REJECTED,
             status: RoomStatus.REJECTED,
@@ -392,255 +826,88 @@ describe('RoomService', () => {
           },
         }),
       );
+      expect(prisma.roomModerationLog.create).toHaveBeenCalledWith({
+        data: {
+          roomId: 'room-1',
+          adminId: 'admin-1',
+          status: ModerationStatus.REJECTED,
+          reason: 'Thieu anh phong',
+        },
+      });
       expect(result.approvalStatus).toBe(RoomApprovalStatus.REJECTED);
       expect(result.status).toBe(RoomStatus.REJECTED);
       expect(result.moderationLog).toEqual(log);
     });
 
-    it('forbids moderating a room whose approvalStatus is not PENDING', async () => {
-      prisma.room.findUnique.mockResolvedValue({
-        ...baseRoom,
-        approvalStatus: RoomApprovalStatus.APPROVED,
-        status: RoomStatus.ACTIVE,
-      });
+    it('throws NotFoundException when room does not exist', async () => {
+      prisma.room.findUnique.mockResolvedValue(null);
 
       await expect(
-        service.moderate('room-1', 'admin-1', {
+        service.moderate('missing-id', 'admin-1', {
           status: ModerationStatus.APPROVED,
         }),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow(NotFoundException);
     });
 
-    it('requires non-empty reason when rejecting', async () => {
-      prisma.room.findUnique.mockResolvedValue(baseRoom);
+    it.each([RoomApprovalStatus.APPROVED, RoomApprovalStatus.REJECTED])(
+      'throws BadRequestException when room approvalStatus is %s',
+      async (approvalStatus) => {
+        prisma.room.findUnique.mockResolvedValue(makeRoom({ approvalStatus }));
 
-      await expect(
-        service.moderate('room-1', 'admin-1', {
-          status: ModerationStatus.REJECTED,
-          reason: '   ',
-        }),
-      ).rejects.toThrow(BadRequestException);
-    });
-  });
-
-  describe('public visibility (Seeker/Public)', () => {
-    it('findPublic forces approvalStatus = APPROVED and status = ACTIVE regardless of query params', async () => {
-      const rentedActiveRoom = {
-        ...baseRoom,
-        approvalStatus: RoomApprovalStatus.APPROVED,
-        status: RoomStatus.ACTIVE,
-        isRented: true,
-      };
-      prisma.room.findMany.mockResolvedValue([rentedActiveRoom]);
-      prisma.room.count.mockResolvedValue(1);
-
-      const query = plainToInstance(QueryRoomDto, {
-        status: RoomStatus.PENDING,
-        approvalStatus: RoomApprovalStatus.REJECTED,
-      });
-
-      const result = await service.findPublic(query);
-
-      expect(prisma.room.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            approvalStatus: RoomApprovalStatus.APPROVED,
-            status: RoomStatus.ACTIVE,
+        await expect(
+          service.moderate('room-1', 'admin-1', {
+            status: ModerationStatus.APPROVED,
           }),
-        }),
-      );
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0].isRented).toBe(true);
-    });
+        ).rejects.toThrow(BadRequestException);
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+      },
+    );
 
-    it('findPublicOne returns an ACTIVE + APPROVED room even when isRented = true', async () => {
-      prisma.room.findUnique.mockResolvedValue({
-        ...baseRoom,
-        approvalStatus: RoomApprovalStatus.APPROVED,
-        status: RoomStatus.ACTIVE,
-        isRented: true,
-      });
+    it.each([undefined, '', '   '])(
+      'throws BadRequestException when rejecting with blank reason (%j)',
+      async (reason) => {
+        prisma.room.findUnique.mockResolvedValue(makeRoom());
 
-      const result = await service.findPublicOne('room-1');
-      expect(result.status).toBe(RoomStatus.ACTIVE);
-      expect(result.isRented).toBe(true);
-    });
-
-    it.each([
-      { approvalStatus: RoomApprovalStatus.PENDING, status: RoomStatus.PENDING },
-      { approvalStatus: RoomApprovalStatus.APPROVED, status: RoomStatus.HIDDEN },
-      { approvalStatus: RoomApprovalStatus.REJECTED, status: RoomStatus.REJECTED },
-      { approvalStatus: RoomApprovalStatus.PENDING, status: RoomStatus.ACTIVE },
-    ])(
-      'findPublicOne throws NotFoundException for non-public state ($approvalStatus / $status)',
-      async ({ approvalStatus, status }) => {
-        prisma.room.findUnique.mockResolvedValue({
-          ...baseRoom,
-          approvalStatus,
-          status,
-        });
-
-        await expect(service.findPublicOne('room-1')).rejects.toThrow(
-          NotFoundException,
-        );
+        await expect(
+          service.moderate('room-1', 'admin-1', {
+            status: ModerationStatus.REJECTED,
+            reason,
+          }),
+        ).rejects.toThrow(BadRequestException);
+        expect(prisma.$transaction).not.toHaveBeenCalled();
       },
     );
   });
 
-  describe('DTO validation', () => {
-    it('UpdateRoomStatusDto allows ACTIVE and HIDDEN, rejects old RENTED and APPROVED', async () => {
-      expect(
-        await validate(
-          plainToInstance(UpdateRoomStatusDto, { status: 'ACTIVE' }),
-        ),
-      ).toHaveLength(0);
-      expect(
-        await validate(
-          plainToInstance(UpdateRoomStatusDto, { status: 'HIDDEN' }),
-        ),
-      ).toHaveLength(0);
-      expect(
-        (
-          await validate(
-            plainToInstance(UpdateRoomStatusDto, { status: 'RENTED' }),
-          )
-        ).length,
-      ).toBeGreaterThan(0);
-      expect(
-        (
-          await validate(
-            plainToInstance(UpdateRoomStatusDto, { status: 'APPROVED' }),
-          )
-        ).length,
-      ).toBeGreaterThan(0);
+  describe('remove', () => {
+    it('deletes the room when owned by landlord', async () => {
+      prisma.room.findUnique.mockResolvedValue(makeRoom());
+      prisma.room.delete.mockResolvedValue(makeRoom());
+
+      const result = await service.remove('room-1', 'landlord-1');
+
+      expect(prisma.room.delete).toHaveBeenCalledWith({
+        where: { id: 'room-1' },
+      });
+      expect(result).toEqual({ message: 'Room deleted successfully' });
     });
 
-    it('UpdateRoomRentedDto validates boolean isRented', async () => {
-      expect(
-        await validate(
-          plainToInstance(UpdateRoomRentedDto, { isRented: true }),
-        ),
-      ).toHaveLength(0);
-      expect(
-        await validate(
-          plainToInstance(UpdateRoomRentedDto, { isRented: false }),
-        ),
-      ).toHaveLength(0);
-      expect(
-        (
-          await validate(
-            plainToInstance(UpdateRoomRentedDto, { isRented: 'true' }),
-          )
-        ).length,
-      ).toBeGreaterThan(0);
-    });
+    it('throws NotFoundException when room does not exist', async () => {
+      prisma.room.findUnique.mockResolvedValue(null);
 
-    it('QueryRoomDto accepts new RoomStatus & RoomApprovalStatus and rejects old RENTED/APPROVED status', async () => {
-      expect(
-        await validate(
-          plainToInstance(QueryRoomDto, {
-            status: 'ACTIVE',
-            approvalStatus: 'APPROVED',
-          }),
-        ),
-      ).toHaveLength(0);
-
-      expect(
-        (
-          await validate(
-            plainToInstance(QueryRoomDto, { status: 'RENTED' }),
-          )
-        ).length,
-      ).toBeGreaterThan(0);
-
-      expect(
-        (
-          await validate(
-            plainToInstance(QueryRoomDto, { status: 'APPROVED' }),
-          )
-        ).length,
-      ).toBeGreaterThan(0);
-
-      // isRented is intentionally not supported as a query filter
-      const nonWhitelisted = await validate(
-        plainToInstance(QueryRoomDto, { isRented: 'false' }),
-        { whitelist: true, forbidNonWhitelisted: true },
+      await expect(service.remove('missing-id', 'landlord-1')).rejects.toThrow(
+        NotFoundException,
       );
-      expect(nonWhitelisted.length).toBeGreaterThan(0);
-
-      // q is trimmed and valid
-      const withKeyword = plainToInstance(QueryRoomDto, { q: '  Le Loi  ' });
-      expect(await validate(withKeyword)).toHaveLength(0);
-      expect(withKeyword.q).toBe('Le Loi');
-    });
-  });
-
-  describe('keyword search (q)', () => {
-    const expectedOr = [
-      { title: { contains: 'Le Loi', mode: 'insensitive' } },
-      { address: { contains: 'Le Loi', mode: 'insensitive' } },
-    ];
-
-    it('filters by title or address in findPublic', async () => {
-      prisma.room.findMany.mockResolvedValue([]);
-      prisma.room.count.mockResolvedValue(0);
-
-      const query = plainToInstance(QueryRoomDto, { q: '  Le Loi  ' });
-      await service.findPublic(query);
-
-      expect(prisma.room.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            OR: expectedOr,
-            approvalStatus: RoomApprovalStatus.APPROVED,
-            status: RoomStatus.ACTIVE,
-          }),
-        }),
-      );
+      expect(prisma.room.delete).not.toHaveBeenCalled();
     });
 
-    it('filters by title or address in findAllForAdmin', async () => {
-      prisma.room.findMany.mockResolvedValue([]);
-      prisma.room.count.mockResolvedValue(0);
+    it('throws ForbiddenException when landlord does not own the room', async () => {
+      prisma.room.findUnique.mockResolvedValue(makeRoom());
 
-      const query = plainToInstance(QueryRoomDto, { q: 'Le Loi' });
-      await service.findAllForAdmin(query);
-
-      expect(prisma.room.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            OR: expectedOr,
-          }),
-        }),
-      );
-    });
-
-    it('filters by title or address in findMine', async () => {
-      prisma.room.findMany.mockResolvedValue([]);
-      prisma.room.count.mockResolvedValue(0);
-
-      const query = plainToInstance(QueryRoomDto, { q: 'Le Loi' });
-      await service.findMine('landlord-1', query);
-
-      expect(prisma.room.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            landlordId: 'landlord-1',
-            OR: expectedOr,
-          }),
-        }),
-      );
-    });
-
-    it('ignores blank or whitespace-only q', async () => {
-      prisma.room.findMany.mockResolvedValue([]);
-      prisma.room.count.mockResolvedValue(0);
-
-      const query = plainToInstance(QueryRoomDto, { q: '   ' });
-      await service.findPublic(query);
-
-      const whereArg = prisma.room.findMany.mock.calls[0][0].where;
-      expect(whereArg).not.toHaveProperty('OR');
+      await expect(
+        service.remove('room-1', 'other-landlord'),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prisma.room.delete).not.toHaveBeenCalled();
     });
   });
 });

@@ -127,10 +127,10 @@ export class RoomService {
     };
   }
 
-  // Xem chi tiết phòng công khai (chỉ phòng ACTIVE đã được APPROVED)
-  async findPublicOne(id: string) {
+  // Xem chi tiết phòng công khai theo publicId (chỉ phòng ACTIVE đã được APPROVED)
+  async findPublicOne(publicId: string) {
     const room = await this.prisma.room.findUnique({
-      where: { id },
+      where: { publicId },
       include: roomWithAmenities,
     });
 
@@ -145,10 +145,10 @@ export class RoomService {
     return this.toRoomResponse(room);
   }
 
-  // Landlord xem chi tiết phòng do chính mình đăng (mọi trạng thái, kèm moderationLogs)
-  async findOneOfMine(id: string, landlordId: string) {
+  // Landlord xem chi tiết phòng do chính mình đăng theo publicId (mọi trạng thái, kèm moderationLogs)
+  async findOneOfMine(publicId: string, landlordId: string) {
     const room = await this.prisma.room.findUnique({
-      where: { id },
+      where: { publicId },
       include: roomWithDetails,
     });
 
@@ -159,10 +159,10 @@ export class RoomService {
     return this.toRoomResponse(room);
   }
 
-  // Admin xem chi tiết bất kỳ phòng nào trên hệ thống (không giới hạn trạng thái hay chủ sở hữu)
-  async findOneForAdmin(id: string) {
+  // Admin xem chi tiết bất kỳ phòng nào trên hệ thống theo publicId (không giới hạn trạng thái hay chủ sở hữu)
+  async findOneForAdmin(publicId: string) {
     const room = await this.prisma.room.findUnique({
-      where: { id },
+      where: { publicId },
       include: roomWithDetails,
     });
 
@@ -362,6 +362,12 @@ export class RoomService {
 
     return {
       OR: [
+        {
+          publicId: {
+            contains: keyword,
+            mode: 'insensitive' as const,
+          },
+        },
         {
           title: {
             contains: keyword,

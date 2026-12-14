@@ -60,14 +60,14 @@ export class RoomController {
     );
   }
 
-  // Landlord xem chi tiết phòng do bản thân đăng (kèm moderationLogs)
-  @Get('mine/:id')
+  // Landlord xem chi tiết phòng do bản thân đăng theo publicId (kèm moderationLogs)
+  @Get('mine/:publicId')
   findOneOfMine(
-    @Param('id') id: string,
+    @Param('publicId') publicId: string,
     @Headers('x-user-id') userId: string,
   ) {
     return this.roomService.findOneOfMine(
-      id,
+      publicId,
       this.requireUserId(userId),
     );
   }
@@ -82,20 +82,20 @@ export class RoomController {
     return this.roomService.findAllForAdmin(query);
   }
 
-  // Admin xem chi tiết bất kỳ phòng nào trên hệ thống
-  @Get('admin/:id')
+  // Admin xem chi tiết bất kỳ phòng nào trên hệ thống theo publicId
+  @Get('admin/:publicId')
   findOneForAdmin(
-    @Param('id') id: string,
+    @Param('publicId') publicId: string,
     @Headers('x-user-id') adminId: string,
   ) {
     this.requireUserId(adminId);
-    return this.roomService.findOneForAdmin(id);
+    return this.roomService.findOneForAdmin(publicId);
   }
 
-  // Xem chi tiết phòng công khai (chỉ phòng ACTIVE đã được APPROVED)
-  @Get(':id')
-  findPublicOne(@Param('id') id: string) {
-    return this.roomService.findPublicOne(id);
+  // Xem chi tiết phòng công khai theo publicId (chỉ phòng ACTIVE đã được APPROVED)
+  @Get(':publicId')
+  findPublicOne(@Param('publicId') publicId: string) {
+    return this.roomService.findPublicOne(publicId);
   }
 
   @Patch(':id')
