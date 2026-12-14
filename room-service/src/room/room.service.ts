@@ -549,6 +549,9 @@ export class RoomService {
       case RoomSortBy.NEWEST:
         return [{ createdAt: 'desc' }];
 
+      case RoomSortBy.OLDEST:
+        return [{ createdAt: 'asc' }];
+
       case RoomSortBy.RELEVANCE:
       default:
         // Tạm thời: ưu tiên tin được cập nhật gần đây.

@@ -351,6 +351,10 @@ describe('RoomService', () => {
         expectedOrderBy: [{ createdAt: 'desc' }],
       },
       {
+        sort: RoomSortBy.OLDEST,
+        expectedOrderBy: [{ createdAt: 'asc' }],
+      },
+      {
         sort: RoomSortBy.PRICE_ASC,
         expectedOrderBy: [{ price: 'asc' }, { createdAt: 'desc' }],
       },
