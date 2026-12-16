@@ -46,9 +46,14 @@ model RoommateProfile {
   gender              Gender
   genderPreference    GenderPreference    @default(ANY)
   smoking             Boolean             @default(false)
+  acceptsSmoking      Boolean             @default(false)
   petFriendly         Boolean             @default(false)
   petType             PetType             @default(NONE)
   cleanlinessLevel    Int                 @default(3)
+  cooks               Boolean             @default(false)
+  guestFrequency      Int                 @default(3)
+  socialLevel         Int                 @default(3)
+  noiseTolerance      Int                 @default(3)
   sleepSchedule       SleepSchedule       @default(NORMAL)
   provinceName        String
   wardName            String

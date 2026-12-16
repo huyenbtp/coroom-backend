@@ -58,6 +58,11 @@ export class QueryRoommateProfileDto {
   @IsOptional()
   @Transform(toBoolean)
   @IsBoolean()
+  acceptsSmoking?: boolean;
+
+  @IsOptional()
+  @Transform(toBoolean)
+  @IsBoolean()
   petFriendly?: boolean;
 
   @IsOptional()
@@ -70,6 +75,32 @@ export class QueryRoommateProfileDto {
   @Min(1)
   @Max(5)
   cleanlinessLevel?: number;
+
+  @IsOptional()
+  @Transform(toBoolean)
+  @IsBoolean()
+  cooks?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  guestFrequency?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  socialLevel?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  noiseTolerance?: number;
 
   @IsOptional()
   @IsEnum(SleepSchedule)

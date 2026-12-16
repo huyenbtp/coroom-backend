@@ -35,9 +35,14 @@ describe('RoommateProfileService', () => {
     gender: Gender.MALE,
     genderPreference: GenderPreference.ANY,
     smoking: false,
+    acceptsSmoking: false,
     petFriendly: true,
     petType: PetType.CAT,
     cleanlinessLevel: 4,
+    cooks: true,
+    guestFrequency: 2,
+    socialLevel: 3,
+    noiseTolerance: 2,
     sleepSchedule: SleepSchedule.NORMAL,
     provinceName: 'TP. Hồ Chí Minh',
     wardName: 'Phường Bến Nghé',
@@ -72,6 +77,11 @@ describe('RoommateProfileService', () => {
         budgetMax: 4000000,
         moveInDate: '2026-09-01T00:00:00.000Z',
         gender: Gender.MALE,
+        acceptsSmoking: false,
+        cooks: true,
+        guestFrequency: 2,
+        socialLevel: 3,
+        noiseTolerance: 2,
         provinceName: 'TP. Hồ Chí Minh',
         wardName: 'Phường Bến Nghé',
       });
@@ -83,6 +93,11 @@ describe('RoommateProfileService', () => {
           budgetMin: 2000000,
           budgetMax: 4000000,
           moveInDate: new Date('2026-09-01T00:00:00.000Z'),
+          acceptsSmoking: false,
+          cooks: true,
+          guestFrequency: 2,
+          socialLevel: 3,
+          noiseTolerance: 2,
         }),
       });
     });
@@ -123,10 +138,26 @@ describe('RoommateProfileService', () => {
         provinceName: 'Hồ Chí Minh',
         budgetMin: 2500000,
         budgetMax: 3500000,
+        acceptsSmoking: false,
+        cooks: true,
+        guestFrequency: 2,
+        socialLevel: 3,
+        noiseTolerance: 2,
         page: 1,
         limit: 10,
       });
 
+      expect(prisma.roommateProfile.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            acceptsSmoking: false,
+            cooks: true,
+            guestFrequency: 2,
+            socialLevel: 3,
+            noiseTolerance: 2,
+          }),
+        }),
+      );
       expect(result).toEqual({
         data: [mockProfile],
         meta: {
@@ -179,13 +210,39 @@ describe('RoommateProfileService', () => {
       prisma.roommateProfile.update.mockResolvedValue({
         ...mockProfile,
         bio: 'Updated bio',
+        acceptsSmoking: true,
+        cooks: false,
+        guestFrequency: 1,
+        socialLevel: 5,
+        noiseTolerance: 4,
       });
 
       const result = await service.update('profile-1', 'user-1', {
         bio: 'Updated bio',
+        acceptsSmoking: true,
+        cooks: false,
+        guestFrequency: 1,
+        socialLevel: 5,
+        noiseTolerance: 4,
       });
 
+      expect(prisma.roommateProfile.update).toHaveBeenCalledWith({
+        where: { id: 'profile-1' },
+        data: expect.objectContaining({
+          bio: 'Updated bio',
+          acceptsSmoking: true,
+          cooks: false,
+          guestFrequency: 1,
+          socialLevel: 5,
+          noiseTolerance: 4,
+        }),
+      });
       expect(result.bio).toBe('Updated bio');
+      expect(result.acceptsSmoking).toBe(true);
+      expect(result.cooks).toBe(false);
+      expect(result.guestFrequency).toBe(1);
+      expect(result.socialLevel).toBe(5);
+      expect(result.noiseTolerance).toBe(4);
     });
 
     it('throws ForbiddenException when non-owner tries to update', async () => {

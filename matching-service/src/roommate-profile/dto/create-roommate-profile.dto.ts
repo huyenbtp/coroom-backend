@@ -43,6 +43,10 @@ export class CreateRoommateProfileDto {
 
   @IsOptional()
   @IsBoolean()
+  acceptsSmoking?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
   petFriendly?: boolean;
 
   @IsOptional()
@@ -54,6 +58,28 @@ export class CreateRoommateProfileDto {
   @Min(1)
   @Max(5)
   cleanlinessLevel?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  cooks?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  guestFrequency?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  socialLevel?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  noiseTolerance?: number;
 
   @IsOptional()
   @IsEnum(SleepSchedule)
