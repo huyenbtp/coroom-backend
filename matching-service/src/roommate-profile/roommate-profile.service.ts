@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { MatchingService } from '../matching/matching.service.js';
 import { CreateRoommateProfileDto } from './dto/create-roommate-profile.dto.js';
 import { UpdateRoommateProfileDto } from './dto/update-roommate-profile.dto.js';
 import { QueryRoommateProfileDto } from './dto/query-roommate-profile.dto.js';
@@ -14,7 +15,10 @@ import { type Prisma } from '../generated/prisma/client.js';
 
 @Injectable()
 export class RoommateProfileService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly matchingService: MatchingService,
+  ) {}
 
   async create(userId: string, dto: CreateRoommateProfileDto) {
     this.validateBudgetRange(dto.budgetMin, dto.budgetMax);
@@ -31,13 +35,17 @@ export class RoommateProfileService {
 
     const { moveInDate, ...profileData } = dto;
 
-    return this.prisma.roommateProfile.create({
+    const created = await this.prisma.roommateProfile.create({
       data: {
         ...profileData,
         userId,
         ...(moveInDate !== undefined && { moveInDate: new Date(moveInDate) }),
       },
     });
+
+    await this.matchingService.recomputeForUser(userId);
+
+    return created;
   }
 
   async findAll(query: QueryRoommateProfileDto) {
@@ -169,6 +177,8 @@ export class RoommateProfileService {
       where: { id: existing.id },
     });
 
+    await this.matchingService.clearScoresForUser(userId);
+
     return { message: 'Roommate profile deleted successfully' };
   }
 
@@ -178,6 +188,8 @@ export class RoommateProfileService {
     await this.prisma.roommateProfile.delete({
       where: { id },
     });
+
+    await this.matchingService.clearScoresForUser(userId);
 
     return { message: 'Roommate profile deleted successfully' };
   }
@@ -193,13 +205,17 @@ export class RoommateProfileService {
 
     const { moveInDate, ...profileData } = dto;
 
-    return this.prisma.roommateProfile.update({
+    const updated = await this.prisma.roommateProfile.update({
       where: { id },
       data: {
         ...profileData,
         ...(moveInDate !== undefined && { moveInDate: new Date(moveInDate) }),
       },
     });
+
+    await this.matchingService.recomputeForUser(updated.userId);
+
+    return updated;
   }
 
   private async ensureOwner(id: string, userId: string) {

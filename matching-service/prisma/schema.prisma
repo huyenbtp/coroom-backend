@@ -62,7 +62,27 @@ model RoommateProfile {
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
 
+  incomingMatchScores MatchingScore[]     @relation("TargetProfileScores")
+
   @@index([isFinding])
   @@index([provinceName, wardName])
   @@index([budgetMin, budgetMax])
+}
+
+model MatchingScore {
+  id                String          @id @default(uuid())
+  userId            String
+  targetUserId      String
+  targetProfileId   String
+  score             Int
+  exactScore        Float
+  matchedHighlights String[]
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  targetProfile     RoommateProfile @relation("TargetProfileScores", fields: [targetProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, targetUserId])
+  @@index([userId, score(sort: Desc), exactScore(sort: Desc), updatedAt(sort: Desc)])
+  @@index([targetUserId])
 }

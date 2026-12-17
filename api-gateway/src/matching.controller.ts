@@ -121,6 +121,43 @@ export class MatchingController {
     );
   }
 
+  // Gợi ý bạn cùng phòng phù hợp (Top 50 đã tính sẵn) - chỉ SEEKER
+  @Get('recommendations')
+  @UseGuards(JwtGuard, RolesGuard)
+  @Roles('SEEKER')
+  getRecommendations(
+    @Req() req: Request & { user: any },
+    @Query() query: Record<string, any>,
+  ) {
+    return this.httpClient.get(
+      `${process.env.MATCHING_SERVICE_URL}/matches/recommendations`,
+      {
+        headers: {
+          'x-user-id': req.user.sub,
+        },
+        params: query,
+      },
+    );
+  }
+
+  // Kiểm tra chi tiết độ tương hợp 1-1 với một hồ sơ - chỉ SEEKER
+  @Get('compatibility/:profileId')
+  @UseGuards(JwtGuard, RolesGuard)
+  @Roles('SEEKER')
+  getCompatibility(
+    @Param('profileId') profileId: string,
+    @Req() req: Request & { user: any },
+  ) {
+    return this.httpClient.get(
+      `${process.env.MATCHING_SERVICE_URL}/matches/compatibility/${profileId}`,
+      {
+        headers: {
+          'x-user-id': req.user.sub,
+        },
+      },
+    );
+  }
+
   // Xóa hồ sơ theo id - chỉ SEEKER (service kiểm tra chủ sở hữu)
   @Delete('roommate-profiles/:id')
   @UseGuards(JwtGuard, RolesGuard)

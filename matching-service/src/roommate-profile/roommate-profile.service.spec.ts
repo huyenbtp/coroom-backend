@@ -15,6 +15,10 @@ import {
 
 describe('RoommateProfileService', () => {
   let service: RoommateProfileService;
+  let matchingService: {
+    recomputeForUser: ReturnType<typeof vi.fn>;
+    clearScoresForUser: ReturnType<typeof vi.fn>;
+  };
   let prisma: {
     roommateProfile: {
       findUnique: ReturnType<typeof vi.fn>;
@@ -64,7 +68,12 @@ describe('RoommateProfileService', () => {
       },
     };
 
-    service = new RoommateProfileService(prisma as any);
+    matchingService = {
+      recomputeForUser: vi.fn().mockResolvedValue(undefined),
+      clearScoresForUser: vi.fn().mockResolvedValue(undefined),
+    };
+
+    service = new RoommateProfileService(prisma as any, matchingService as any);
   });
 
   describe('create', () => {
@@ -87,6 +96,7 @@ describe('RoommateProfileService', () => {
       });
 
       expect(result).toEqual(mockProfile);
+      expect(matchingService.recomputeForUser).toHaveBeenCalledWith('user-1');
       expect(prisma.roommateProfile.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           userId: 'user-1',
@@ -243,6 +253,7 @@ describe('RoommateProfileService', () => {
       expect(result.guestFrequency).toBe(1);
       expect(result.socialLevel).toBe(5);
       expect(result.noiseTolerance).toBe(4);
+      expect(matchingService.recomputeForUser).toHaveBeenCalledWith('user-1');
     });
 
     it('throws ForbiddenException when non-owner tries to update', async () => {
@@ -268,6 +279,7 @@ describe('RoommateProfileService', () => {
       prisma.roommateProfile.delete.mockResolvedValue(mockProfile);
 
       const result = await service.remove('profile-1', 'user-1');
+      expect(matchingService.clearScoresForUser).toHaveBeenCalledWith('user-1');
       expect(result).toEqual({
         message: 'Roommate profile deleted successfully',
       });
